@@ -1,0 +1,10 @@
+# Local/generated artifacts
+.cache/
+catalog.sqlite
+catalog.sqlite.tmp
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -1,0 +1,17 @@
+[Unit]
+Description=Al-Maktaba catalog API + web UI
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=MAKTABA_DB=/data/maktaba/catalog.sqlite
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/app/server.py --db /data/maktaba/catalog.sqlite --host 127.0.0.1 --port 8080
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

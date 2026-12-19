@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ur" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Al-Maktaba Catalog</title>
+  <meta name="description" content="Searchable catalog of Al-Maktaba al-Basiqa — Urdu, Arabic, English and Hindi Islamic books.">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1 id="brandTitle">Al-Maktaba Catalog</h1>
+      <p id="brandSub">Searchable index of the Al-Maktaba al-Basiqa library</p>
+    </div>
+    <div class="langs" id="languageTabs" role="tablist" aria-label="Language"></div>
+  </header>
+
+  <main>
+    <section class="controls" aria-label="Search and filters">
+      <div class="search-row">
+        <input id="searchInput" type="search" placeholder="Search title, author, or key…" autocomplete="off" spellcheck="false">
+        <select id="sortSelect" aria-label="Sort">
+          <option value="relevance">Relevance</option>
+          <option value="downloads">Most read</option>
+          <option value="title">Title</option>
+          <option value="newest">Newest year</option>
+          <option value="oldest">Oldest year</option>
+          <option value="century">Century</option>
+        </select>
+      </div>
+      <div class="filters">
+        <label>Subject <select id="fannFilter"></select></label>
+        <label>School <select id="maslakFilter"></select></label>
+        <label>Century <select id="centuryFilter"></select></label>
+        <label>Source <select id="sourceFilter"></select></label>
+        <label>Section <select id="sectionFilter"></select></label>
+        <button id="clearFilters" type="button" class="clear">Clear</button>
+      </div>
+    </section>
+
+    <section class="summary" id="summary" aria-live="polite"></section>
+    <section class="grid" id="results" aria-live="polite"></section>
+    <nav class="pagination" id="pagination" aria-label="Pagination"></nav>
+  </main>
+
+  <footer>
+    <p id="attribution">Catalog data from Al-Maktaba al-Basiqa by Abu Ameer Khusraw. Books are linked from their original sources; no book files are stored here.</p>
+    <p id="updated"></p>
+  </footer>
+
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <article class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button class="modal-close" id="modalClose" type="button" aria-label="Close">✕</button>
+      <div id="modalBody"></div>
+    </article>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
