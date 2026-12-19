@@ -207,6 +207,49 @@
     }
   }
 
+  async function openAuthor(name) {
+    els.modalBackdrop.hidden = false;
+    els.modalBody.replaceChildren(el("p", { text: "Loading…" }));
+    try {
+      const data = await api("/api/author", { lang: state.lang, name, limit: 50 });
+      renderAuthorModal(data);
+    } catch (err) {
+      els.modalBody.replaceChildren(el("p", { class: "error", text: "Could not open author: " + err.message }));
+    }
+  }
+
+  function renderAuthorModal(author) {
+    const rows = [
+      ["Author", author.author],
+      ["School of thought", author.maslak ? labelFor(MASLAK_LABELS, author.maslak) : "Not identified"],
+      ["Died (AH)", author.death_hijri ? String(author.death_hijri) : ""],
+      ["Records in this language", Number(author.total || 0).toLocaleString()]
+    ].filter(([, v]) => v !== undefined && v !== null && v !== "");
+    const nodes = [
+      el("h2", { id: "modalTitle", text: author.author, dir: "auto" }),
+      el("dl", null, rows.flatMap(([dt, dd]) => [el("dt", { text: dt }), el("dd", { text: String(dd), dir: "auto" })])),
+    ];
+    if (author.works && author.works.length) {
+      nodes.push(el("div", { class: "copies" }, [
+        el("strong", { text: "Known works" }),
+        el("ul", null, author.works.map((w) => el("li", { text: w, dir: "auto" })))
+      ]));
+    }
+    if (author.books && author.books.length) {
+      nodes.push(el("div", { class: "copies" }, [
+        el("strong", { text: author.books.length + " book(s) in this language" }),
+        el("ul", null, author.books.map((book) => el("li", null, [
+          el("a", {
+            href: "#", text: book.title || book.book_id, dir: "auto",
+            onclick: (ev) => { ev.preventDefault(); openBook(book); }
+          }),
+          book.year ? " — " + book.year : ""
+        ])))
+      ]));
+    }
+    els.modalBody.replaceChildren(...nodes.filter(Boolean));
+  }
+
   function renderModal(book) {
     const rows = [
       ["Record ID", book.book_id],
@@ -223,7 +266,9 @@
 
     const nodes = [
       el("h2", { id: "modalTitle", text: book.title || book.alt_title || book.book_id, dir: "auto" }),
-      book.author ? el("p", { class: "sub", text: book.author, dir: "auto" }) : null,
+      book.author ? el("p", { class: "sub", dir: "auto" }, [
+        el("button", { type: "button", class: "author-link", text: book.author, onclick: () => openAuthor(book.author) })
+      ]) : null,
       book.cover ? el("img", { class: "cover", src: book.cover, alt: "Cover of " + book.title, loading: "lazy" }) : null,
       el("dl", null, rows.flatMap(([dt, dd]) => [el("dt", { text: dt }), el("dd", { text: String(dd), dir: "auto" })])),
       el("div", { class: "actions" }, [

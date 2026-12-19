@@ -46,6 +46,7 @@ BOOKS_UR = [
     ["dup", "Duplicate high", "", "other", "", None, "", 500, "", "archive", "", ""],
     ["tg:99", "Telegram Book", "Author X", "hadith", "ahlehadith", 9, "telegram book", 75,
      "2024", "telegram", "", "", "Channel Name", "12345"],
+    ["20211030_1327", "Idara Book", "Author X", "fiqh", "ahlesunnat", 12, "", 10, "", "idara", "", ""],
 ]
 BOOKS_AR = [
     ["ar-book", "كتاب الصلاة", "مؤلف", "fiqh", "ahlesunnat", 10, "kitab al salah", 900, "",
@@ -71,6 +72,12 @@ def write_fixture(data_dir: Path) -> None:
     for lang, books in (("ur", BOOKS_UR), ("ar", BOOKS_AR), ("en", BOOKS_EN), ("hi", BOOKS_HI)):
         (data_dir / f"books-{lang}.json").write_text(json.dumps(books, ensure_ascii=False), encoding="utf-8")
         (data_dir / f"sections-{lang}.json").write_text(json.dumps(SECTIONS[lang], ensure_ascii=False), encoding="utf-8")
+    (data_dir / "authors.csv").write_text(
+        "variants,display,maslak,death_hijri,works\n"
+        "احمد رضا خان|ahmad raza khan,امام احمد رضا خان,ahlesunnat,1340,فتاوی رضویہ|کنز الایمان\n"
+        ",Amjad Ali Azmi,ahlesunnat,1367,بہار شریعت\n",
+        encoding="utf-8",
+    )
 
 
 class CatalogFixture(unittest.TestCase):
@@ -88,12 +95,14 @@ class CatalogFixture(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_build_summary_and_dedupe(self):
-        self.assertEqual(self.summary["total_books"], 8)
-        self.assertEqual(self.summary["languages"], {"ur": 5, "ar": 1, "en": 1, "hi": 1})
+        self.assertEqual(self.summary["total_books"], 9)
+        self.assertEqual(self.summary["authors"], 2)
+        self.assertEqual(self.summary["languages"], {"ur": 6, "ar": 1, "en": 1, "hi": 1})
         self.assertTrue(self.db_path.exists())
         with sqlite3.connect(self.db_path) as con:
             n = con.execute("SELECT COUNT(*) FROM books_fts").fetchone()[0]
-            self.assertEqual(n, 8)
+            self.assertEqual(n, 9)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM authors").fetchone()[0], 2)
             # sensitive tables must not exist in this catalog
             tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertIn("books", tables)
@@ -111,9 +120,14 @@ class CatalogFixture(unittest.TestCase):
         tg = self.cat.get_book("ur", "tg:99")
         self.assertEqual(tg["channel_title"], "Channel Name")
         self.assertEqual(tg["size"], "12345")
-        self.assertEqual(tg["url"], "")
+        self.assertEqual(tg["url"], "https://t.me/99")
+        idara = self.cat.get_book("ur", "20211030_1327")
+        self.assertEqual(idara["url"], "https://archive.org/details/20211030_1327")
         arch = self.cat.get_book("ur", "namaz-ki-ahmiyat")
         self.assertEqual(arch["url"], "https://archive.org/details/namaz-ki-ahmiyat")
+        self.assertEqual(arch["author_info"]["display"], "امام احمد رضا خان")
+        self.assertEqual(arch["author_info"]["death_hijri"], 1340)
+        self.assertEqual(arch["author_info"]["maslak"], "ahlesunnat")
 
     def test_search_urdu_and_arabic(self):
         res = self.cat.search(lang="ur", q="نماز", sort="downloads")
@@ -131,9 +145,9 @@ class CatalogFixture(unittest.TestCase):
 
     def test_filters_and_pagination(self):
         res = self.cat.search(lang="ur", fann="fiqh")
-        self.assertEqual(res["total"], 3)
+        self.assertEqual(res["total"], 4)
         res = self.cat.search(lang="ur", maslak="ahlesunnat")
-        self.assertEqual(res["total"], 3)
+        self.assertEqual(res["total"], 4)
         res = self.cat.search(lang="ur", century="13")
         self.assertEqual(res["total"], 2)
         res = self.cat.search(lang="ur", century="none")
@@ -146,11 +160,11 @@ class CatalogFixture(unittest.TestCase):
         self.assertEqual(res["total"], 2)
 
         page = self.cat.search(lang="ur", limit=2, offset=0, sort="downloads")
-        self.assertEqual(page["total"], 5)
+        self.assertEqual(page["total"], 6)
         self.assertEqual(len(page["books"]), 2)
         self.assertEqual(page["books"][0]["book_id"], "dup")  # 500 downloads
         tail = self.cat.search(lang="ur", limit=2, offset=4, sort="downloads")
-        self.assertEqual(len(tail["books"]), 1)
+        self.assertEqual(len(tail["books"]), 2)
 
     def test_get_book_and_copies(self):
         book = self.cat.get_book("ur", "namaz-ki-ahmiyat")
@@ -161,12 +175,12 @@ class CatalogFixture(unittest.TestCase):
     def test_filters_endpoint_data(self):
         f = self.cat.filters("ur")
         fann = {i["key"]: i["count"] for i in f["fann"]}
-        self.assertEqual(fann["fiqh"], 3)
+        self.assertEqual(fann["fiqh"], 4)
         self.assertIn("other", fann)
         maslak = {i["key"]: i["count"] for i in f["maslak"]}
         self.assertEqual(maslak["none"], 1)  # dup is the only record with empty maslak
         centuries = [i["key"] for i in f["century"]]
-        self.assertEqual(centuries, ["9", "13", "14"])
+        self.assertEqual(centuries, ["9", "12", "13", "14"])
         self.assertEqual(f["century_unknown"], 1)
         sections = {i["key"]: i["count"] for i in f["sections"]}
         self.assertEqual(sections["darsiyat"], 1)
@@ -174,20 +188,41 @@ class CatalogFixture(unittest.TestCase):
 
     def test_authors(self):
         rows = self.cat.authors("ur")
-        by_name = {r["author"]: r["count"] for r in rows}
-        self.assertEqual(by_name["امام احمد رضا خان"], 2)
-        self.assertEqual(by_name["Amjad Ali Azmi"], 1)
+        by_name = {r["author"]: r for r in rows}
+        self.assertEqual(by_name["امام احمد رضا خان"]["count"], 2)
+        self.assertEqual(by_name["امام احمد رضا خان"]["maslak"], "ahlesunnat")
+        self.assertEqual(by_name["امام احمد رضا خان"]["death_hijri"], 1340)
+        self.assertIn("فتاوی رضویہ", by_name["امام احمد رضا خان"]["works"])
+        self.assertIn("ahmad raza khan", by_name["امام احمد رضا خان"]["variants"])
+        self.assertEqual(by_name["Amjad Ali Azmi"]["count"], 1)
+        self.assertEqual(by_name["Amjad Ali Azmi"]["death_hijri"], 1367)
         self.assertTrue(all(r["author"] for r in rows))
         rows = self.cat.authors("ur", q="احمد")
         self.assertEqual([r["author"] for r in rows], ["امام احمد رضا خان"])
+        # search via curated transliteration variant
+        rows = self.cat.authors("ur", q="ahmad raza")
+        self.assertEqual([r["author"] for r in rows], ["امام احمد رضا خان"])
+
+    def test_author_profile(self):
+        author = self.cat.get_author("امام احمد رضا خان", "ur")
+        self.assertEqual(author["author"], "امام احمد رضا خان")
+        self.assertEqual(author["maslak"], "ahlesunnat")
+        self.assertEqual(author["death_hijri"], 1340)
+        self.assertEqual(author["total"], 2)
+        self.assertEqual(len(author["books"]), 2)
+        # lookup by curated variant resolves to the canonical display name
+        by_variant = self.cat.get_author("ahmad raza khan", "ur")
+        self.assertEqual(by_variant["author"], "امام احمد رضا خان")
+        self.assertIsNone(self.cat.get_author("nobody", "ur"))
 
     def test_stats(self):
         stats = self.cat.stats()
         self.assertEqual(stats["updated"], "2026-12-19")
-        self.assertEqual(stats["total_books"], 8)
+        self.assertEqual(stats["total_books"], 9)
+        self.assertEqual(stats["authors_curated"], 2)
         self.assertEqual(stats["language_order"], ["ur", "ar", "en", "hi"])
         self.assertEqual(stats["languages"]["ur"]["label"], "اردو")
-        self.assertEqual(stats["languages"]["ur"]["count"], 5)
+        self.assertEqual(stats["languages"]["ur"]["count"], 6)
         self.assertIn("Al-Maktaba", stats["attribution"])
 
     def test_validation_errors(self):
@@ -239,9 +274,10 @@ class HttpApiTests(unittest.TestCase):
     def test_health_stats_languages(self):
         h = self.get_json("/api/health")
         self.assertEqual(h["status"], "ok")
-        self.assertEqual(h["books"], 8)
+        self.assertEqual(h["books"], 9)
         s = self.get_json("/api/stats")
-        self.assertEqual(s["total_books"], 8)
+        self.assertEqual(s["total_books"], 9)
+        self.assertEqual(s["authors_curated"], 2)
         langs = self.get_json("/api/languages")
         self.assertEqual([x["code"] for x in langs["languages"]], ["ur", "ar", "en", "hi"])
 
@@ -252,7 +288,7 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(len(data["books"]), 1)
         self.assertEqual(data["books"][0]["book_id"], "namaz-ki-ahmiyat")
         data = self.get_json("/api/books?lang=ur&fann=fiqh&sort=title")
-        self.assertEqual(data["total"], 3)
+        self.assertEqual(data["total"], 4)
         self.assertEqual(data["books"][0]["title"], "Bahar-e-Shariat")
 
     def test_book_filters_authors(self):
@@ -264,6 +300,14 @@ class HttpApiTests(unittest.TestCase):
         self.assertTrue(any(i["key"] == "fiqh" for i in f["fann"]))
         a = self.get_json("/api/authors?lang=ur&q=" + urllib.parse.quote("احمد"))
         self.assertEqual(a["authors"][0]["author"], "امام احمد رضا خان")
+        self.assertEqual(a["authors"][0]["death_hijri"], 1340)
+        author = self.get_json("/api/author?lang=ur&name=" + urllib.parse.quote("امام احمد رضا خان"))
+        self.assertEqual(author["author"], "امام احمد رضا خان")
+        self.assertEqual(author["total"], 2)
+        self.assertEqual(author["death_hijri"], 1340)
+        self.assertEqual(len(author["books"]), 2)
+        self.get_json("/api/author?lang=ur&name=nobody", expect=404)
+        self.get_json("/api/author?lang=ur", expect=400)
 
     def test_errors(self):
         self.get_json("/api/books?lang=ur&sort=bogus", expect=400)
@@ -271,6 +315,7 @@ class HttpApiTests(unittest.TestCase):
         self.get_json("/api/books?lang=ur&limit=abc", expect=400)
         self.get_json("/api/nope", expect=404)
         self.get_json("/api/book?lang=ur", expect=400)
+        self.get_json("/api/author?lang=ur&name=nobody", expect=404)
         self.get_json("/static/../server.py", expect=404)
 
     def test_static_ui(self):
@@ -311,6 +356,8 @@ class McpServerTests(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "get_stats", "arguments": {}}},
             {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "nope", "arguments": {}}},
             {"jsonrpc": "2.0", "id": 7, "method": "unknown/method"},
+            {"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+             "params": {"name": "get_author", "arguments": {"name": "امام احمد رضا خان", "lang": "ur", "limit": 5}}},
         ]
         payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n"
         proc = subprocess.run(
@@ -321,20 +368,24 @@ class McpServerTests(unittest.TestCase):
         responses = [json.loads(line) for line in proc.stdout.decode("utf-8").splitlines() if line.strip()]
         by_id = {r["id"]: r for r in responses}
         # notification gets no response
-        self.assertEqual(len(responses), 7)
+        self.assertEqual(len(responses), 8)
         self.assertEqual(by_id[1]["result"]["protocolVersion"], "2024-11-05")
         self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "al-maktaba-catalog")
         tools = {t["name"] for t in by_id[2]["result"]["tools"]}
-        self.assertEqual(tools, {"search_books", "get_book", "get_stats", "list_filters", "list_authors"})
+        self.assertEqual(tools, {"search_books", "get_book", "get_stats", "list_filters", "list_authors", "get_author"})
         search = json.loads(by_id[3]["result"]["content"][0]["text"])
         self.assertEqual(search["total"], 2)
         self.assertEqual(search["books"][0]["book_id"], "namaz-ki-ahmiyat")
         book = json.loads(by_id[4]["result"]["content"][0]["text"])
         self.assertEqual(book["book_id"], "namaz-ki-ahmiyat")
         stats = json.loads(by_id[5]["result"]["content"][0]["text"])
-        self.assertEqual(stats["total_books"], 8)
+        self.assertEqual(stats["total_books"], 9)
         self.assertEqual(by_id[6]["error"]["code"], -32602)
         self.assertEqual(by_id[7]["error"]["code"], -32601)
+        author = json.loads(by_id[8]["result"]["content"][0]["text"])
+        self.assertEqual(author["author"], "امام احمد رضا خان")
+        self.assertEqual(author["death_hijri"], 1340)
+        self.assertEqual(author["total"], 2)
 
 
 if __name__ == "__main__":

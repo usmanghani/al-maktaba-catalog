@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as _dt
 import json
 import os
@@ -25,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 BASE_URL = "https://abuameerkhusraw.github.io/al-maktaba-al-basiqa/data"
+AUTHORS_URL = "https://raw.githubusercontent.com/abuameerkhusraw/al-maktaba-al-basiqa/main/data/authors.csv"
 ATTRIBUTION = (
     "Al-Maktaba al-Basiqa — Abu Ameer Khusraw "
     "(https://github.com/abuameerkhusraw/al-maktaba-al-basiqa)"
@@ -41,6 +43,14 @@ CREATE TABLE languages (
     label TEXT NOT NULL,
     sort_order INTEGER NOT NULL,
     meta_json TEXT NOT NULL
+);
+
+CREATE TABLE authors (
+    display TEXT PRIMARY KEY,
+    maslak TEXT NOT NULL DEFAULT '',
+    death_hijri INTEGER,
+    works TEXT NOT NULL DEFAULT '',
+    variants TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE books (
@@ -112,8 +122,14 @@ def _fetch(url: str, path: Path, retries: int = 3) -> None:
     raise RuntimeError(f"failed to fetch {url}: {last_error}")
 
 
-def ensure_data(data_dir: Path, base_url: str = BASE_URL, refresh: bool = False) -> None:
-    """Make sure meta.json and per-language JSON files exist locally."""
+def ensure_data(
+    data_dir: Path,
+    base_url: str = BASE_URL,
+    refresh: bool = False,
+    fetch_authors: bool = True,
+    authors_url: str = AUTHORS_URL,
+) -> None:
+    """Make sure meta.json, per-language JSON files, and authors.csv exist locally."""
     data_dir.mkdir(parents=True, exist_ok=True)
     meta_path = data_dir / "meta.json"
     if refresh or not meta_path.exists():
@@ -127,6 +143,13 @@ def ensure_data(data_dir: Path, base_url: str = BASE_URL, refresh: bool = False)
             path = data_dir / name
             if refresh or not path.exists():
                 _fetch(base_url.rstrip("/") + "/" + name, path)
+    if fetch_authors:
+        authors_path = data_dir / "authors.csv"
+        if refresh or not authors_path.exists():
+            try:
+                _fetch(authors_url, authors_path, retries=2)
+            except Exception as exc:  # enrichment is optional
+                print(f"warning: could not fetch authors.csv: {exc}", file=sys.stderr)
 
 
 def _int_or_zero(value: Any) -> int:
@@ -193,10 +216,36 @@ def _record_to_book(lang: str, record: List[Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def build_catalog(data_dir: Path, out_path: Path) -> Dict[str, Any]:
+def _load_authors(path: Path) -> List[Tuple[str, str, Optional[int], str, str]]:
+    rows: List[Tuple[str, str, Optional[int], str, str]] = []
+    if not path.is_file():
+        return rows
+    with open(path, "r", encoding="utf-8", newline="") as handle:
+        for raw in csv.DictReader(handle):
+            display = (raw.get("display") or "").strip()
+            if not display:
+                continue
+            death = (raw.get("death_hijri") or "").strip()
+            death_hijri = int(death) if death.isdigit() else None
+            rows.append(
+                (
+                    display,
+                    (raw.get("maslak") or "").strip(),
+                    death_hijri,
+                    (raw.get("works") or "").strip(),
+                    (raw.get("variants") or "").strip(),
+                )
+            )
+    return rows
+
+
+def build_catalog(
+    data_dir: Path, out_path: Path, authors_csv: Optional[Path] = None
+) -> Dict[str, Any]:
     """Build the SQLite catalog atomically; returns a small summary."""
     data_dir = Path(data_dir)
     out_path = Path(out_path)
+    authors_path = Path(authors_csv) if authors_csv else (data_dir / "authors.csv")
     meta_path = data_dir / "meta.json"
     if not meta_path.exists():
         raise FileNotFoundError(f"missing {meta_path}; run ensure_data() or pass --data-dir")
@@ -285,6 +334,14 @@ def build_catalog(data_dir: Path, out_path: Path) -> Dict[str, Any]:
 
         totals[lang] = len(ordered)
 
+    author_rows = _load_authors(authors_path)
+    if author_rows:
+        con.executemany(
+            "INSERT OR REPLACE INTO authors (display, maslak, death_hijri, works, variants) "
+            "VALUES (?, ?, ?, ?, ?)",
+            author_rows,
+        )
+
     meta_rows = {
         "updated": _s(meta.get("updated")),
         "built_at": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -306,6 +363,7 @@ def build_catalog(data_dir: Path, out_path: Path) -> Dict[str, Any]:
         "updated": meta_rows["updated"],
         "built_at": meta_rows["built_at"],
         "languages": totals,
+        "authors": len({row[0] for row in author_rows}),
         "total_books": sum(totals.values()),
         "seconds": round(time.time() - started, 2),
     }
@@ -320,12 +378,21 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     )
     parser.add_argument("--out", default="catalog.sqlite", help="output SQLite path (default: catalog.sqlite)")
     parser.add_argument("--base-url", default=BASE_URL, help="upstream data base URL")
+    parser.add_argument("--authors-csv", default=None, help="path to upstream data/authors.csv (default: data-dir/authors.csv)")
+    parser.add_argument("--authors-url", default=AUTHORS_URL, help="upstream authors.csv URL")
     parser.add_argument("--refresh", action="store_true", help="re-download upstream data even if present")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     data_dir = Path(args.data_dir)
-    ensure_data(data_dir, args.base_url, refresh=args.refresh)
-    summary = build_catalog(data_dir, Path(args.out))
+    authors_csv = Path(args.authors_csv) if args.authors_csv else None
+    ensure_data(
+        data_dir,
+        args.base_url,
+        refresh=args.refresh,
+        fetch_authors=authors_csv is None,
+        authors_url=args.authors_url,
+    )
+    summary = build_catalog(data_dir, Path(args.out), authors_csv=authors_csv)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     return 0
 

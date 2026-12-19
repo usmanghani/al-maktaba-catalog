@@ -56,6 +56,27 @@ def _like_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _split_pipe(value: Optional[str]) -> List[str]:
+    if not value:
+        return []
+    return [part.strip() for part in str(value).split("|") if part.strip()]
+
+
+def _source_url(book: Dict[str, Any]) -> str:
+    url = book.get("page") or ""
+    if url:
+        return url
+    source = book.get("source") or ""
+    book_id = book.get("book_id") or ""
+    if source == "telegram":
+        target = book_id[3:] if book_id.startswith("tg:") else book_id
+        return ("https://t.me/" + target) if target else ""
+    if source in ("archive", "idara", "archivefile"):
+        ident = book_id.split(":", 1)[1] if source == "archivefile" and ":" in book_id else book_id
+        return ("https://archive.org/details/" + ident) if ident else ""
+    return ""
+
+
 class Catalog:
     """A read-only view over a catalog.sqlite produced by build_catalog.py."""
 
@@ -93,11 +114,20 @@ class Catalog:
 
     def _book(self, row: sqlite3.Row) -> Dict[str, Any]:
         book = {key: row[key] for key in BOOK_FIELDS}
-        url = book.get("page") or ""
-        if not url and book.get("source") == "archive":
-            url = "https://archive.org/details/" + book["book_id"]
-        book["url"] = url
+        book["url"] = _source_url(book)
         return book
+
+    @staticmethod
+    def _author_record(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
+        if row is None:
+            return None
+        return {
+            "display": row["display"],
+            "maslak": row["maslak"] or "",
+            "death_hijri": row["death_hijri"],
+            "works": _split_pipe(row["works"]),
+            "variants": _split_pipe(row["variants"]),
+        }
 
     def _build_filters(
         self,
@@ -212,6 +242,11 @@ class Catalog:
             if row is None:
                 return None
             book = self._book(row)
+            author_row = con.execute(
+                "SELECT display, maslak, death_hijri, works, variants FROM authors WHERE display = ?",
+                (book["author"],),
+            ).fetchone()
+            book["author_info"] = self._author_record(author_row)
             copies: List[Dict[str, Any]] = []
             if book["work_key"]:
                 copy_rows = con.execute(
@@ -239,12 +274,15 @@ class Catalog:
             meta_lang["count"] = counts.get(row["lang"], 0)
             languages[row["lang"]] = meta_lang
             order.append(row["lang"])
+        with self._connect() as con:
+            authors_curated = con.execute("SELECT COUNT(*) FROM authors").fetchone()[0]
         total = sum(counts.values())
         return {
             "updated": meta.get("updated", ""),
             "built_at": meta.get("built_at", ""),
             "source_url": meta.get("source_url", ""),
             "attribution": meta.get("attribution", ""),
+            "authors_curated": authors_curated,
             "total_books": total,
             "language_order": order,
             "languages": languages,
@@ -308,14 +346,83 @@ class Catalog:
             if not con.execute("SELECT 1 FROM languages WHERE lang = ?", (lang,)).fetchone():
                 raise ValueError(f"unknown language: {lang}")
             sql = (
-                "SELECT author, COUNT(*) AS count FROM books "
-                "WHERE lang = ? AND author != ''"
+                "SELECT b.author AS author, COUNT(*) AS count, a.maslak AS maslak, "
+                "a.death_hijri AS death_hijri, a.works AS works, a.variants AS variants "
+                "FROM books b LEFT JOIN authors a ON a.display = b.author "
+                "WHERE b.lang = ? AND b.author != ''"
             )
             params: List[Any] = [lang]
             if q:
-                sql += " AND author LIKE ? ESCAPE '\\'"
-                params.append("%" + _like_escape(q) + "%")
-            sql += " GROUP BY author ORDER BY count DESC, author ASC LIMIT ?"
+                like = "%" + _like_escape(q) + "%"
+                sql += " AND (b.author LIKE ? ESCAPE '\\' OR a.variants LIKE ? ESCAPE '\\')"
+                params.extend([like, like])
+            sql += " GROUP BY b.author ORDER BY count DESC, b.author ASC LIMIT ?"
             params.append(limit)
             rows = con.execute(sql, params).fetchall()
-        return [{"author": row["author"], "count": row["count"]} for row in rows]
+        return [
+            {
+                "author": row["author"],
+                "count": row["count"],
+                "maslak": row["maslak"] or "",
+                "death_hijri": row["death_hijri"],
+                "works": _split_pipe(row["works"]),
+                "variants": _split_pipe(row["variants"]),
+            }
+            for row in rows
+        ]
+
+    def get_author(
+        self,
+        name: str,
+        lang: str = "ur",
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            limit = int(limit)
+            offset = int(offset)
+        except (TypeError, ValueError):
+            raise ValueError("limit and offset must be integers")
+        if limit < 1 or limit > 200:
+            raise ValueError("limit must be between 1 and 200")
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
+        with self._connect() as con:
+            if not con.execute("SELECT 1 FROM languages WHERE lang = ?", (lang,)).fetchone():
+                raise ValueError(f"unknown language: {lang}")
+            row = con.execute(
+                "SELECT display, maslak, death_hijri, works, variants FROM authors WHERE display = ?",
+                (name,),
+            ).fetchone()
+            if row is None:
+                row = con.execute(
+                    "SELECT display, maslak, death_hijri, works, variants FROM authors "
+                    "WHERE '|' || variants || '|' LIKE ? ESCAPE '\\' LIMIT 1",
+                    ("%|" + _like_escape(name) + "|%",),
+                ).fetchone()
+            display = row["display"] if row is not None else name
+            count_row = con.execute(
+                "SELECT COUNT(*) FROM books WHERE lang = ? AND author = ?", (lang, display)
+            ).fetchone()
+            book_count = count_row[0] if count_row else 0
+            if row is None and book_count == 0:
+                return None
+            info = self._author_record(row)
+            result: Dict[str, Any] = {
+                "author": display,
+                "maslak": info["maslak"] if info else "",
+                "death_hijri": info["death_hijri"] if info else None,
+                "works": info["works"] if info else [],
+                "variants": info["variants"] if info else [],
+                "lang": lang,
+                "total": self.search(lang=lang, author=display, limit=1, offset=0)["total"],
+                "limit": limit,
+                "offset": offset,
+            }
+        if book_count:
+            result["books"] = self.search(
+                lang=lang, author=display, sort="downloads", limit=limit, offset=offset
+            )["books"]
+        else:
+            result["books"] = []
+        return result

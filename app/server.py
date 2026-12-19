@@ -172,6 +172,22 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 raise ValueError("limit must be an integer")
             self._json({"lang": lang, "authors": self.catalog.authors(lang, q, limit)})
             return
+        if path == "/api/author":
+            lang = self._param(query, "lang", "ur") or "ur"
+            name = self._param(query, "name")
+            if not name:
+                raise ValueError("missing required parameter: name")
+            try:
+                limit = int(self._param(query, "limit", "100") or "100")
+                offset = int(self._param(query, "offset", "0") or "0")
+            except ValueError:
+                raise ValueError("limit and offset must be integers")
+            author = self.catalog.get_author(name, lang=lang, limit=limit, offset=offset)
+            if author is None:
+                self._error(404, "author not found")
+                return
+            self._json(author)
+            return
         self._error(404, "unknown API endpoint")
 
     # -- static files ------------------------------------------------------

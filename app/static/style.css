@@ -246,6 +246,16 @@ footer p { margin: .2rem 0; max-width: 900px; margin-inline: auto; text-align: c
 }
 .modal h2 { margin: 0 2rem .3rem 0; font-size: 1.35rem; line-height: 1.45; }
 .modal .sub { color: var(--muted); margin: 0 0 .9rem; }
+.author-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .modal dl { display: grid; grid-template-columns: minmax(90px, max-content) 1fr; gap: .35rem .9rem; margin: .9rem 0; }
 .modal dt { color: var(--muted); font-size: .82rem; }
 .modal dd { margin: 0; overflow-wrap: anywhere; font-size: .92rem; }

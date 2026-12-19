@@ -90,6 +90,20 @@ TOOLS = [
                 "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50}
             }
         }
+    },
+    {
+        "name": "get_author",
+        "description": "Get a curated author profile (maslak, death year, works, variants) and their books in a language.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "author display name or curated variant"},
+                "lang": {"type": "string", "default": "ur"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100},
+                "offset": {"type": "integer", "minimum": 0, "default": 0}
+            },
+            "required": ["name"]
+        }
     }
 ]
 
@@ -142,6 +156,19 @@ def call_tool(catalog: Catalog, name: str, args: Optional[Dict[str, Any]]) -> Di
                 args.get("limit", 50),
             ),
         })
+    if name == "get_author":
+        author_name = args.get("name")
+        if not author_name:
+            raise ValueError("get_author requires name")
+        author = catalog.get_author(
+            str(author_name),
+            lang=args.get("lang") or "ur",
+            limit=args.get("limit", 100),
+            offset=args.get("offset", 0),
+        )
+        if author is None:
+            return _text_result({"error": "author not found", "name": author_name}, is_error=True)
+        return _text_result(author)
     raise KeyError(f"unknown tool: {name}")
 
 
