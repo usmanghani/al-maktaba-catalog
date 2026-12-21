@@ -20,6 +20,10 @@
     <section class="controls" aria-label="Search and filters">
       <div class="search-row">
         <input id="searchInput" type="search" placeholder="Search title, author, or key…" autocomplete="off" spellcheck="false">
+        <select id="searchMode" aria-label="Search scope">
+          <option value="catalog">Catalog metadata</option>
+          <option value="text">Inside books (full text)</option>
+        </select>
         <select id="sortSelect" aria-label="Sort">
           <option value="relevance">Relevance</option>
           <option value="downloads">Most read</option>
@@ -35,6 +39,7 @@
         <label>Century <select id="centuryFilter"></select></label>
         <label>Source <select id="sourceFilter"></select></label>
         <label>Section <select id="sectionFilter"></select></label>
+        <label class="readable-only"><input type="checkbox" id="readableOnly"> Readable only</label>
         <button id="clearFilters" type="button" class="clear">Clear</button>
       </div>
     </section>
@@ -53,6 +58,40 @@
     <article class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <button class="modal-close" id="modalClose" type="button" aria-label="Close">✕</button>
       <div id="modalBody"></div>
+    </article>
+  </div>
+
+  <div class="reader-backdrop" id="readerBackdrop" hidden>
+    <article class="reader" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
+      <header class="reader-head">
+        <button type="button" class="reader-back" id="readerBack">← Library</button>
+        <div class="reader-title-wrap">
+          <h2 id="readerTitle"></h2>
+          <p id="readerAuthor"></p>
+        </div>
+        <button type="button" class="reader-close" id="readerClose" aria-label="Close reader">✕</button>
+      </header>
+      <div class="reader-toolbar">
+        <div class="reader-nav">
+          <button type="button" id="readerPrev">‹ Prev</button>
+          <span id="readerPageInfo" class="reader-page-info"></span>
+          <button type="button" id="readerNext">Next ›</button>
+        </div>
+        <div class="reader-tools">
+          <button type="button" id="readerFontDown" aria-label="Smaller text">A−</button>
+          <button type="button" id="readerFontUp" aria-label="Larger text">A+</button>
+        </div>
+        <form class="reader-search" id="readerSearchForm" role="search">
+          <input id="readerSearchInput" type="search" placeholder="Search inside this book…" autocomplete="off">
+          <button type="submit">Find</button>
+        </form>
+      </div>
+      <div class="reader-search-results" id="readerSearchResults" hidden></div>
+      <section class="reader-content" id="readerContent" dir="auto" aria-live="polite"></section>
+      <footer class="reader-foot">
+        <span id="readerSource"></span>
+        <span id="readerPageBottom"></span>
+      </footer>
     </article>
   </div>
 

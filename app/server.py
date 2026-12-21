@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from maktaba.catalog import Catalog  # noqa: E402
+from maktaba.library import Library  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -44,6 +45,10 @@ class CatalogHandler(BaseHTTPRequestHandler):
     @property
     def catalog(self) -> Catalog:
         return self.server.catalog  # type: ignore[attr-defined]
+
+    @property
+    def library(self) -> Library:
+        return self.server.library  # type: ignore[attr-defined]
 
     def log_message(self, fmt: str, *args: Any) -> None:
         if getattr(self.server, "quiet", False):  # type: ignore[attr-defined]
@@ -119,7 +124,9 @@ class CatalogHandler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/stats":
-            self._json(self.catalog.stats())
+            stats = self.catalog.stats()
+            stats["library_books"] = self.library.count()
+            self._json(stats)
             return
         if path == "/api/languages":
             self._json({"languages": self.catalog.languages()})
@@ -150,6 +157,9 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 limit=limit,
                 offset=offset,
             )
+            readable_keys = self.library.keys(lang)
+            for book in result["books"]:
+                book["readable"] = book["book_id"] in readable_keys
             self._json(result)
             return
         if path == "/api/book":
@@ -161,6 +171,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
             if book is None:
                 self._error(404, "book not found")
                 return
+            book["readable"] = self.library.get_book(lang, book_id) is not None
             self._json(book)
             return
         if path == "/api/authors":
@@ -171,6 +182,57 @@ class CatalogHandler(BaseHTTPRequestHandler):
             except ValueError:
                 raise ValueError("limit must be an integer")
             self._json({"lang": lang, "authors": self.catalog.authors(lang, q, limit)})
+            return
+        if path == "/api/library":
+            lang = self._param(query, "lang") or None
+            try:
+                limit = int(self._param(query, "limit", "100") or "100")
+            except ValueError:
+                raise ValueError("limit must be an integer")
+            self._json({"total": self.library.count(), "books": self.library.list_books(lang, limit)})
+            return
+        if path == "/api/library/search":
+            q = self._param(query, "q")
+            if not q:
+                raise ValueError("missing required parameter: q")
+            lang = self._param(query, "lang") or None
+            try:
+                limit = int(self._param(query, "limit", "20") or "20")
+            except ValueError:
+                raise ValueError("limit must be an integer")
+            results = self.library.search(q, lang=lang, limit=limit)
+            self._json({"query": q, "total": len(results), "results": results})
+            return
+        if path == "/api/reader":
+            lang = self._param(query, "lang", "ur") or "ur"
+            book_id = self._param(query, "id")
+            if not book_id:
+                raise ValueError("missing required parameter: id")
+            try:
+                page = int(self._param(query, "page", "1") or "1")
+            except ValueError:
+                raise ValueError("page must be an integer")
+            data = self.library.get_page(lang, book_id, page)
+            if data is None:
+                self._error(404, "book is not available for online reading")
+                return
+            self._json(data)
+            return
+        if path == "/api/reader/search":
+            lang = self._param(query, "lang", "ur") or "ur"
+            book_id = self._param(query, "id")
+            if not book_id:
+                raise ValueError("missing required parameter: id")
+            q = self._param(query, "q") or ""
+            try:
+                limit = int(self._param(query, "limit", "50") or "50")
+            except ValueError:
+                raise ValueError("limit must be an integer")
+            data = self.library.search_in_book(lang, book_id, q, limit=limit)
+            if data.get("total") == 0 and self.library.get_book(lang, book_id) is None:
+                self._error(404, "book is not available for online reading")
+                return
+            self._json(data)
             return
         if path == "/api/author":
             lang = self._param(query, "lang", "ur") or "ur"
@@ -216,10 +278,13 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8080,
     quiet: bool = False,
+    library_db: Optional[str] = None,
 ) -> ThreadingHTTPServer:
     catalog = Catalog(db_path)
+    lib_path = library_db if library_db is not None else os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite")
     server = ThreadingHTTPServer((host, port), CatalogHandler)
     server.catalog = catalog  # type: ignore[attr-defined]
+    server.library = Library(lib_path)  # type: ignore[attr-defined]
     server.quiet = quiet  # type: ignore[attr-defined]
     return server
 
@@ -227,12 +292,13 @@ def create_server(
 def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--db", default=os.environ.get("MAKTABA_DB", "catalog.sqlite"), help="path to catalog.sqlite")
+    parser.add_argument("--library-db", default=os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite"), help="path to library.sqlite")
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MAKTABA_PORT", "8080")), help="port (default 8080)")
     parser.add_argument("--quiet", action="store_true", help="disable request logging")
     args = parser.parse_args(argv)
     try:
-        server = create_server(args.db, args.host, args.port, quiet=args.quiet)
+        server = create_server(args.db, args.host, args.port, quiet=args.quiet, library_db=args.library_db)
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
         return 2

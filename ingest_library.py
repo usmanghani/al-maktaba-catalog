@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""Ingest downloadable books into S3, extract their text, and index them for the reader.
+
+For each selected catalog record:
+  1. download the original file (direct `pdf` URL; optional archive.org metadata resolution)
+  2. extract text (archive.org `_djvu.txt` when present, otherwise `pdftotext`)
+  3. store in S3 (bucket usmanghani-agentfs) under:
+         library/<lang>/<fann>/<book-slug>/book.pdf
+         library/<lang>/<fann>/<book-slug>/content.txt
+         library/<lang>/<fann>/<book-slug>/metadata.json
+  4. index pages + metadata + full text in library.sqlite (FTS5)
+  5. refresh S3 manifest: library/index/manifest.jsonl
+
+Resumable: already-ingested (lang, book_id) entries are skipped unless --replace.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+HOME = Path.home()
+DEFAULT_BUCKET = "usmanghani-agentfs"
+DEFAULT_PROFILE = "agentfs-s3"
+DEFAULT_LIBRARY_DB = "/data/maktaba/library.sqlite"
+DEFAULT_CATALOG_DB = "/data/maktaba/catalog.sqlite"
+DEFAULT_WORK_DIR = "/data/work/maktaba-ingest"
+SKIP_SOURCES = {"archive", "idara", "telegram", "rekhta", "scribd"}
+USER_AGENT = "maktaba-library-ingest/0.1 (+https://github.com/usmanghani/al-maktaba-catalog)"
+
+LIBRARY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS library (
+    lang TEXT NOT NULL,
+    book_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    fann TEXT NOT NULL DEFAULT '',
+    maslak TEXT NOT NULL DEFAULT '',
+    century INTEGER,
+    s3_prefix TEXT NOT NULL,
+    original_key TEXT NOT NULL,
+    original_size INTEGER NOT NULL,
+    original_sha256 TEXT NOT NULL,
+    text_key TEXT NOT NULL,
+    text_chars INTEGER NOT NULL,
+    page_count INTEGER NOT NULL,
+    content_source TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    source_page TEXT NOT NULL DEFAULT '',
+    source_pdf TEXT NOT NULL DEFAULT '',
+    ingested_at TEXT NOT NULL,
+    PRIMARY KEY (lang, book_id)
+);
+CREATE TABLE IF NOT EXISTS library_pages (
+    lang TEXT NOT NULL,
+    book_id TEXT NOT NULL,
+    page_no INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (lang, book_id, page_no)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
+    lang UNINDEXED, book_id UNINDEXED, title, author, fann UNINDEXED, maslak UNINDEXED,
+    century UNINDEXED, body, tokenize = 'unicode61 remove_diacritics 2'
+);
+"""
+
+
+def log(message: str) -> None:
+    print(f"[ingest] {message}", flush=True)
+
+
+def run(cmd: List[str], timeout: int = 300, check: bool = True) -> subprocess.CompletedProcess:
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    if check and proc.returncode != 0:
+        raise RuntimeError(
+            f"command failed ({proc.returncode}): {' '.join(cmd[:5])}... {proc.stderr.decode('utf-8', 'replace')[:400]}"
+        )
+    return proc
+
+
+def aws_upload(profile: str, bucket: str, key: str, local_path: Path, content_type: str) -> str:
+    proc = run(
+        [
+            "aws", "--profile", profile, "s3api", "put-object",
+            "--bucket", bucket, "--key", key, "--body", str(local_path),
+            "--content-type", content_type, "--output", "json",
+        ],
+        timeout=600,
+    )
+    try:
+        out = json.loads(proc.stdout.decode("utf-8"))
+        return out.get("VersionId", "")
+    except Exception:
+        return ""
+
+
+RTL_RUN_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u200c\u200d]+")
+
+
+def normalize_text(text: str, source: str = "") -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "").replace("\ufeff", "")
+    text = "".join(ch for ch in text if ch in "\n\t\f" or ord(ch) >= 32)
+    # Drop bidi embedding/override controls that pollute extracted text.
+    text = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text)
+    # KitaboSunnat PDFs embed RTL fonts in visual order (each word letter-reversed).
+    if source == "kitabosunnat":
+        text = RTL_RUN_RE.sub(lambda m: m.group(0)[::-1], text)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{4,}", "\n\n\n", text)
+    return text.strip()
+
+
+def text_quality_ok(text: str, lang: str) -> Tuple[bool, str]:
+    """Reject legacy-font/garbled extractions that are not in the language script."""
+    if lang == "hi":
+        compact = re.sub(r"\s+", "", text)
+        dev = sum(1 for ch in compact if "\u0900" <= ch <= "\u097f")
+        ratio = dev / max(1, len(compact))
+        if ratio < 0.4:
+            return False, f"non_devanagari_text:{ratio:.2f}"
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+    lines = [ln for ln in lines if ln]
+    if len(lines) >= 20 and len(set(lines)) / len(lines) < 0.12:
+        return False, f"repetitive_text:{len(set(lines))}/{len(lines)}"
+    pages = text.count("\f") + 1
+    if pages >= 8:
+        density = len(text) / pages
+        if density < 180:
+            return False, f"sparse_text:{density:.0f}c/page"
+    return True, ""
+
+
+def split_pages(text: str, max_chars: int = 3200) -> List[str]:
+    if "\f" in text:
+        raw = [p.strip() for p in text.split("\f")]
+        pages: List[str] = []
+        for p in raw:
+            if not p:
+                continue
+            while len(p) > max_chars * 2:
+                cut = p.rfind("\n", 0, max_chars)
+                if cut < max_chars // 2:
+                    cut = max_chars
+                pages.append(p[:cut].strip())
+                p = p[cut:].strip()
+            if p:
+                pages.append(p)
+        return pages
+    pages = []
+    rest = text.strip()
+    while rest:
+        if len(rest) <= max_chars:
+            pages.append(rest)
+            break
+        cut = rest.rfind("\n", 0, max_chars)
+        if cut < max_chars // 2:
+            cut = rest.rfind(" ", 0, max_chars)
+        if cut < max_chars // 2:
+            cut = max_chars
+        pages.append(rest[:cut].strip())
+        rest = rest[cut:].strip()
+    return pages
+
+
+def extract_pdf_text(pdf_path: Path, timeout: int = 240) -> str:
+    proc = subprocess.run(
+        ["pdftotext", "-enc", "UTF-8", str(pdf_path), "-"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
+    )
+    if proc.returncode != 0:
+        return ""
+    return proc.stdout.decode("utf-8", "replace")
+
+
+def download_url(url: str, dest: Path, max_bytes: int) -> Tuple[bool, str, int, str]:
+    """Download URL to dest; returns (ok, kind, size, sha256)."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            cl = resp.headers.get("Content-Length")
+            if cl and cl.isdigit() and int(cl) > max_bytes:
+                return False, f"too_large:{cl}", 0, ""
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/html" in ctype or "application/xhtml" in ctype:
+                return False, "html_response", 0, ""
+            size = 0
+            h = hashlib.sha256()
+            with open(dest, "wb") as out:
+                while True:
+                    chunk = resp.read(1024 * 256)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > max_bytes:
+                        return False, "too_large_stream", 0, ""
+                    h.update(chunk)
+                    out.write(chunk)
+    except Exception as exc:
+        return False, f"download_error:{str(exc)[:90]}", 0, ""
+    if size == 0:
+        return False, "empty_file", 0, ""
+    head = dest.read_bytes()[:5]
+    if head.startswith(b"%PDF"):
+        return True, "pdf", size, h.hexdigest()
+    if head.startswith(b"<!DOCTYPE") or head.startswith(b"<html") or head.startswith(b"<HTML"):
+        return False, "html_file", 0, ""
+    return True, "bin", size, h.hexdigest()
+
+
+def resolve_archive_item(book_id: str, max_bytes: int) -> Optional[Dict[str, Any]]:
+    """Resolve an archive.org identifier to a single original PDF + optional djvu.txt."""
+    import urllib.request as urlreq
+
+    meta_url = "https://archive.org/metadata/" + urllib.parse.quote(book_id)
+    try:
+        req = urlreq.Request(meta_url, headers={"User-Agent": USER_AGENT})
+        meta = json.load(urlreq.urlopen(req, timeout=25))
+    except Exception:
+        return None
+    files = meta.get("files") or []
+    pdfs = [f for f in files if str(f.get("name", "")).lower().endswith(".pdf")
+            and f.get("source") == "original" and str(f.get("private") or "").lower() != "true"]
+    pdfs = [f for f in pdfs if str(f.get("size", "0")).isdigit() and 0 < int(f["size"]) <= max_bytes]
+    if len(pdfs) != 1:
+        # multi-book archive items are ambiguous for a single record; skip for now
+        return None
+    pdf = pdfs[0]
+    txt = next((f for f in files if str(f.get("name", "")).lower().endswith("_djvu.txt")), None)
+    return {
+        "pdf_name": pdf["name"],
+        "pdf_size": int(pdf["size"]),
+        "pdf_url": "https://archive.org/download/" + urllib.parse.quote(book_id) + "/" + urllib.parse.quote(pdf["name"]),
+        "txt_name": txt.get("name") if txt else None,
+        "txt_url": ("https://archive.org/download/" + urllib.parse.quote(book_id) + "/" + urllib.parse.quote(txt["name"])) if txt else None,
+    }
+
+
+def slug_for(lang: str, book_id: str) -> str:
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", book_id).strip("._-")[:70] or "book"
+    digest = hashlib.sha1(f"{lang}:{book_id}".encode("utf-8")).hexdigest()[:8]
+    return f"{base}-{digest}"
+
+
+def init_library_db(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(db_path))
+    con.executescript(LIBRARY_SCHEMA)
+    con.commit()
+    return con
+
+
+def existing_keys(con: sqlite3.Connection) -> set:
+    return {(row[0], row[1]) for row in con.execute("SELECT lang, book_id FROM library")}
+
+
+def ingest_one(
+    cand: Dict[str, Any],
+    con: sqlite3.Connection,
+    bucket: str,
+    profile: str,
+    max_bytes: int,
+    min_text_chars: int,
+    work_dir: Path,
+    replace: bool,
+) -> str:
+    """Returns status string: 'ingested', 'exists', or 'skip:<reason>'."""
+    lang = cand["lang"]
+    book_id = cand["book_id"]
+    if not replace and (lang, book_id) in existing_keys(con):
+        return "exists"
+
+    tmpdir = Path(tempfile.mkdtemp(prefix="book-", dir=str(work_dir)))
+    try:
+        pdf_path = tmpdir / "book.pdf"
+        pdf_url = cand.get("pdf") or ""
+        txt_url = None
+        txt_name = None
+        pdf_size = 0
+        sha = ""
+        if pdf_url:
+            ok, kind, size, sha = download_url(pdf_url, pdf_path, max_bytes)
+            if not ok or kind != "pdf":
+                return f"skip:download:{kind}"
+            pdf_size = size
+        elif cand.get("source") == "archive":
+            resolved = resolve_archive_item(book_id, max_bytes)
+            if not resolved:
+                return "skip:archive_no_single_pdf"
+            pdf_url = resolved["pdf_url"]
+            txt_url = resolved["txt_url"]
+            ok, kind, size, sha = download_url(pdf_url, pdf_path, max_bytes)
+            if not ok or kind != "pdf":
+                return f"skip:download:{kind}"
+            pdf_size = size
+        else:
+            return "skip:no_pdf_url"
+
+        text_source = "pdftotext"
+        text = normalize_text(extract_pdf_text(pdf_path), cand.get("source") or "")
+        if txt_url:
+            try:
+                req = urllib.request.Request(txt_url, headers={"User-Agent": USER_AGENT})
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    raw = resp.read(min(8 * 1024 * 1024, 4 * 1024 * 1024))
+                djvu = normalize_text(raw.decode("utf-8", "replace"))
+                pdf_ok, _ = text_quality_ok(text, lang)
+                djvu_ok, _ = text_quality_ok(djvu, lang)
+                if len(djvu) > len(text) or (djvu_ok and not pdf_ok):
+                    text = djvu
+                    text_source = "archive_djvu"
+            except Exception:
+                pass
+
+        if len(text) < min_text_chars:
+            return f"skip:no_text:{len(text)}"
+        quality_ok, quality_reason = text_quality_ok(text, lang)
+        if not quality_ok:
+            return f"skip:{quality_reason}"
+
+        pages = split_pages(text)
+        if not pages:
+            return "skip:no_pages"
+        # cap extremely long OCR dumps per book (keep first 2000 pages)
+        pages = pages[:2000]
+        page_count = len(pages)
+
+        fann = (cand.get("fann") or "").strip() or "other"
+        slug = slug_for(lang, book_id)
+        prefix = f"library/{lang}/{fann}/{slug}"
+        original_key = f"{prefix}/book.pdf"
+        text_key = f"{prefix}/content.txt"
+        meta_key = f"{prefix}/metadata.json"
+
+        content_path = tmpdir / "content.txt"
+        content_path.write_text("\n\n\f\n\n".join(pages), encoding="utf-8")
+        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        metadata = {
+            "lang": lang,
+            "book_id": book_id,
+            "title": cand.get("title", ""),
+            "author": cand.get("author", ""),
+            "fann": fann,
+            "maslak": cand.get("maslak", ""),
+            "century": cand.get("century"),
+            "downloads": cand.get("downloads", 0),
+            "year": cand.get("year", ""),
+            "source": cand.get("source", ""),
+            "source_page": cand.get("page", "") or cand.get("url", ""),
+            "source_pdf": cand.get("pdf", ""),
+            "s3_prefix": prefix,
+            "original_key": original_key,
+            "original_size": pdf_size,
+            "original_sha256": sha,
+            "text_key": text_key,
+            "text_chars": len(text),
+            "page_count": page_count,
+            "content_source": text_source,
+            "ingested_at": now,
+            "attribution": "Al-Maktaba al-Basiqa — https://github.com/abuameerkhusraw/al-maktaba-al-basiqa",
+        }
+        meta_path = tmpdir / "metadata.json"
+        meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=1), encoding="utf-8")
+
+        aws_upload(profile, bucket, original_key, pdf_path, "application/pdf")
+        aws_upload(profile, bucket, text_key, content_path, "text/plain; charset=utf-8")
+        aws_upload(profile, bucket, meta_key, meta_path, "application/json")
+
+        # Update local library index (delete old rows first if replacing)
+        con.execute("DELETE FROM library WHERE lang = ? AND book_id = ?", (lang, book_id))
+        con.execute("DELETE FROM library_pages WHERE lang = ? AND book_id = ?", (lang, book_id))
+        con.execute("DELETE FROM library_fts WHERE lang = ? AND book_id = ?", (lang, book_id))
+        con.execute(
+            "INSERT INTO library (lang, book_id, title, author, fann, maslak, century, s3_prefix, "
+            "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
+            "content_source, source, source_page, source_pdf, ingested_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
+                cand.get("maslak", ""), cand.get("century"), prefix, original_key, pdf_size, sha,
+                text_key, len(text), page_count, text_source, cand.get("source", ""),
+                cand.get("page", "") or cand.get("url", ""), cand.get("pdf", ""), now,
+            ),
+        )
+        con.executemany(
+            "INSERT INTO library_pages (lang, book_id, page_no, text) VALUES (?, ?, ?, ?)",
+            [(lang, book_id, i + 1, page) for i, page in enumerate(pages)],
+        )
+        con.execute(
+            "INSERT INTO library_fts (lang, book_id, title, author, fann, maslak, century, body) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
+             cand.get("maslak", ""), cand.get("century"), "\n".join(pages)),
+        )
+        con.commit()
+        return f"ingested:{page_count}p,{len(text)}c,{pdf_size}b,{text_source}"
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def candidate_order(cands: List[Dict[str, Any]], per_bucket: int) -> List[Dict[str, Any]]:
+    counts: Dict[str, int] = collections.Counter()
+    first: List[Dict[str, Any]] = []
+    rest: List[Dict[str, Any]] = []
+    for cand in cands:
+        fann = (cand.get("fann") or "other").strip() or "other"
+        if counts[fann] < per_bucket:
+            first.append(cand)
+            counts[fann] += 1
+        else:
+            rest.append(cand)
+    return first + rest
+
+
+def upload_manifest(con: sqlite3.Connection, bucket: str, profile: str, work_dir: Path) -> None:
+    rows = con.execute(
+        "SELECT lang, book_id, title, author, fann, maslak, century, source, s3_prefix, "
+        "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
+        "content_source, source_page, ingested_at FROM library ORDER BY lang, fann, title"
+    ).fetchall()
+    cols = ["lang", "book_id", "title", "author", "fann", "maslak", "century", "source", "s3_prefix",
+            "original_key", "original_size", "original_sha256", "text_key", "text_chars", "page_count",
+            "content_source", "source_page", "ingested_at"]
+    p = work_dir / "manifest.jsonl"
+    with open(p, "w", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(dict(zip(cols, row)), ensure_ascii=False) + "\n")
+    aws_upload(profile, bucket, "library/index/manifest.jsonl", p, "application/x-ndjson")
+    cats = con.execute("SELECT lang, fann, COUNT(*) FROM library GROUP BY lang, fann ORDER BY lang, fann").fetchall()
+    cp = work_dir / "categories.json"
+    cp.write_text(json.dumps(
+        {"generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+         "buckets": {f"{l}/{f}": n for l, f, n in cats},
+         "total": sum(n for _, _, n in cats)},
+        ensure_ascii=False, indent=1), encoding="utf-8")
+    aws_upload(profile, bucket, "library/index/categories.json", cp, "application/json")
+
+
+def main(argv: Optional[Iterable[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--catalog-db", default=DEFAULT_CATALOG_DB)
+    parser.add_argument("--library-db", default=DEFAULT_LIBRARY_DB)
+    parser.add_argument("--bucket", default=DEFAULT_BUCKET)
+    parser.add_argument("--profile", default=DEFAULT_PROFILE)
+    parser.add_argument("--work-dir", default=DEFAULT_WORK_DIR)
+    parser.add_argument("--limit", type=int, default=12, help="number of new books to ingest")
+    parser.add_argument("--langs", default="ur,ar,en,hi")
+    parser.add_argument("--per-bucket", type=int, default=1, help="try N books per (lang, fann) before filling")
+    parser.add_argument("--max-mb", type=float, default=20.0, help="max original file size in MB")
+    parser.add_argument("--min-text-chars", type=int, default=400)
+    parser.add_argument("--sources", default="", help="comma-separated direct sources to allow (default: all non-skipped)")
+    parser.add_argument("--include-archive", action="store_true", help="also try archive.org source records")
+    parser.add_argument("--replace", action="store_true", help="re-ingest existing (lang, book_id)")
+    parser.add_argument("--book-ids", default="", help="comma-separated exact book_ids to ingest (ignores selection quotas)")
+    parser.add_argument("--max-attempts", type=int, default=200)
+    parser.add_argument("--sleep", type=float, default=0.2)
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    catalog_db = Path(args.catalog_db)
+    library_db = Path(args.library_db)
+    work_dir = Path(args.work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "tmp").mkdir(exist_ok=True)
+    max_bytes = int(args.max_mb * 1024 * 1024)
+    sources = [s.strip() for s in args.sources.split(",") if s.strip()] if args.sources else None
+
+    cat = sqlite3.connect(catalog_db.resolve().as_uri() + "?mode=ro", uri=True)
+    cat.row_factory = sqlite3.Row
+    con = init_library_db(library_db)
+    existing = existing_keys(con)
+
+    if args.book_ids:
+        ids = [x.strip() for x in args.book_ids.split(",") if x.strip()]
+        placeholders = ",".join("?" * len(ids))
+        rows = [dict(r) for r in cat.execute(
+            "SELECT lang, book_id, title, author, fann, maslak, century, downloads, year, source, "
+            f"page, pdf FROM books WHERE book_id IN ({placeholders})", ids)]
+        by_id = {r["book_id"]: r for r in rows}
+        attempts = 0
+        total_new = 0
+        for bid in ids:
+            cand = by_id.get(bid)
+            if not cand:
+                log(f"missing catalog record: {bid}")
+                continue
+            attempts += 1
+            status = ingest_one(cand, con, args.bucket, args.profile, max_bytes,
+                                args.min_text_chars, work_dir / "tmp", args.replace)
+            log(f"{'OK' if status.startswith('ingested') else 'skip'} [{cand['lang']}/{cand.get('fann') or 'other'}] "
+                f"{bid[:45]} | {status}")
+            if status.startswith("ingested"):
+                total_new += 1
+        cat.close()
+        upload_manifest(con, args.bucket, args.profile, work_dir)
+        summary = {
+            "target": len(ids), "ingested_this_run": total_new, "attempts": attempts,
+            "total_library": con.execute("SELECT COUNT(*) FROM library").fetchone()[0],
+            "by_lang_fann": [list(r) for r in con.execute(
+                "SELECT lang, fann, COUNT(*) FROM library GROUP BY lang, fann ORDER BY lang, fann")],
+        }
+        con.close()
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
+        return 0
+
+    langs = [x.strip() for x in args.langs.split(",") if x.strip()]
+    if not langs:
+        parser.error("no languages")
+
+    # Build per-language candidate lists ordered by popularity.
+    skip = (SKIP_SOURCES - {"archive"}) if args.include_archive else SKIP_SOURCES
+    candidates: Dict[str, List[Dict[str, Any]]] = {}
+    for lang in langs:
+        sql = (
+            "SELECT lang, book_id, title, author, fann, maslak, century, downloads, year, source, "
+            "page, pdf FROM books WHERE lang = ? AND (pdf != '' OR source = 'archive')"
+        )
+        params: List[Any] = [lang]
+        if sources:
+            placeholders = ",".join("?" * len(sources))
+            sql += f" AND source IN ({placeholders})"
+            params.extend(sources)
+        else:
+            placeholders = ",".join("?" * len(skip))
+            sql += f" AND source NOT IN ({placeholders})"
+            params.extend(sorted(skip))
+        sql += " ORDER BY downloads DESC, id ASC"
+        rows = [dict(r) for r in cat.execute(sql, params)]
+        # avoid re-trying already ingested records unless --replace
+        rows = [r for r in rows if args.replace or (lang, r["book_id"]) not in existing]
+        candidates[lang] = candidate_order(rows, max(1, args.per_bucket))
+    cat.close()
+
+    quota = {lang: args.limit // len(langs) for lang in langs}
+    for i in range(args.limit % len(langs)):
+        quota[langs[i]] += 1
+    idx = {lang: 0 for lang in langs}
+    got = {lang: 0 for lang in langs}
+    total_new = 0
+    attempts = 0
+    log(f"target={args.limit} langs={quota} max_mb={args.max_mb} db={library_db} bucket={args.bucket}")
+
+    while sum(got.values()) < args.limit and attempts < args.max_attempts:
+        progressed = False
+        for lang in langs:
+            if got[lang] >= quota[lang] or sum(got.values()) >= args.limit:
+                continue
+            cand_list = candidates.get(lang, [])
+            while idx[lang] < len(cand_list):
+                cand = cand_list[idx[lang]]
+                idx[lang] += 1
+                if not args.replace and (lang, cand["book_id"]) in existing:
+                    continue
+                attempts += 1
+                progressed = True
+                status = ingest_one(
+                    cand, con, args.bucket, args.profile, max_bytes,
+                    args.min_text_chars, work_dir / "tmp", args.replace,
+                )
+                if status.startswith("ingested"):
+                    got[lang] += 1
+                    total_new += 1
+                    existing.add((lang, cand["book_id"]))
+                    log(f"OK [{lang}/{cand.get('fann') or 'other'}] {cand['book_id'][:45]} | {cand.get('title','')[:45]} | {status}")
+                else:
+                    log(f"skip [{lang}] {cand['book_id'][:45]} | {status}")
+                if got[lang] >= quota[lang] or sum(got.values()) >= args.limit or attempts >= args.max_attempts:
+                    break
+                time.sleep(max(0.0, args.sleep))
+            if got[lang] >= quota[lang] or sum(got.values()) >= args.limit or attempts >= args.max_attempts:
+                continue
+        if not progressed:
+            break
+
+    upload_manifest(con, args.bucket, args.profile, work_dir)
+    summary = {
+        "target": args.limit,
+        "ingested_this_run": total_new,
+        "attempts": attempts,
+        "total_library": con.execute("SELECT COUNT(*) FROM library").fetchone()[0],
+        "by_lang_fann": [list(r) for r in con.execute("SELECT lang, fann, COUNT(*) FROM library GROUP BY lang, fann ORDER BY lang, fann")],
+    }
+    con.close()
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -21,6 +21,37 @@ if str(REPO_ROOT) not in sys.path:
 from build_catalog import build_catalog  # noqa: E402
 from maktaba.catalog import Catalog  # noqa: E402
 from app.server import create_server  # noqa: E402
+from ingest_library import init_library_db, normalize_text, text_quality_ok  # noqa: E402
+from maktaba.library import Library, _fts_query  # noqa: E402
+
+
+def write_library_fixture(lib_db: Path) -> None:
+    con = init_library_db(lib_db)
+    con.execute(
+        "INSERT INTO library (lang, book_id, title, author, fann, maslak, century, s3_prefix, "
+        "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
+        "content_source, source, source_page, source_pdf, ingested_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            "ur", "namaz-ki-ahmiyat", "نماز کی اہمیت", "امام احمد رضا خان", "fiqh", "ahlesunnat", 13,
+            "library/ur/fiqh/namaz-ki-ahmiyat-deadbeef", "library/ur/fiqh/namaz-ki-ahmiyat-deadbeef/book.pdf",
+            12345, "sha", "library/ur/fiqh/namaz-ki-ahmiyat-deadbeef/content.txt", 64, 2,
+            "pdftotext", "archive", "https://archive.org/details/namaz-ki-ahmiyat",
+            "https://archive.org/download/namaz-ki-ahmiyat/book.pdf", "2026-12-21T00:00:00Z",
+        ),
+    )
+    pages = ["نماز کی اہمیت اور فضیلت", "اس صفحے میں نماز کے احکام ہیں"]
+    con.executemany(
+        "INSERT INTO library_pages (lang, book_id, page_no, text) VALUES (?, ?, ?, ?)",
+        [("ur", "namaz-ki-ahmiyat", i + 1, p) for i, p in enumerate(pages)],
+    )
+    con.execute(
+        "INSERT INTO library_fts (lang, book_id, title, author, fann, maslak, century, body) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ("ur", "namaz-ki-ahmiyat", "نماز کی اہمیت", "امام احمد رضا خان", "fiqh", "ahlesunnat", 13, "\n".join(pages)),
+    )
+    con.commit()
+    con.close()
 
 
 META = {
@@ -246,7 +277,9 @@ class HttpApiTests(unittest.TestCase):
         write_fixture(data_dir)
         cls.db_path = cls.tmp / "catalog.sqlite"
         build_catalog(data_dir, cls.db_path)
-        cls.server = create_server(str(cls.db_path), host="127.0.0.1", port=0, quiet=True)
+        cls.library_db = cls.tmp / "library.sqlite"
+        write_library_fixture(cls.library_db)
+        cls.server = create_server(str(cls.db_path), host="127.0.0.1", port=0, quiet=True, library_db=str(cls.library_db))
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -278,6 +311,7 @@ class HttpApiTests(unittest.TestCase):
         s = self.get_json("/api/stats")
         self.assertEqual(s["total_books"], 9)
         self.assertEqual(s["authors_curated"], 2)
+        self.assertEqual(s["library_books"], 1)
         langs = self.get_json("/api/languages")
         self.assertEqual([x["code"] for x in langs["languages"]], ["ur", "ar", "en", "hi"])
 
@@ -290,11 +324,16 @@ class HttpApiTests(unittest.TestCase):
         data = self.get_json("/api/books?lang=ur&fann=fiqh&sort=title")
         self.assertEqual(data["total"], 4)
         self.assertEqual(data["books"][0]["title"], "Bahar-e-Shariat")
+        data = self.get_json("/api/books?lang=ur&q=" + urllib.parse.quote("نماز"))
+        readable = {b["book_id"]: b["readable"] for b in data["books"]}
+        self.assertTrue(readable["namaz-ki-ahmiyat"])
+        self.assertFalse(readable["namaz-ki-ahmiyat-vol2"])
 
     def test_book_filters_authors(self):
         book = self.get_json("/api/book?lang=ur&id=namaz-ki-ahmiyat")
         self.assertEqual(book["book_id"], "namaz-ki-ahmiyat")
         self.assertEqual(len(book["copies"]), 1)
+        self.assertTrue(book["readable"])
         self.get_json("/api/book?lang=ur&id=missing", expect=404)
         f = self.get_json("/api/filters?lang=ur")
         self.assertTrue(any(i["key"] == "fiqh" for i in f["fann"]))
@@ -318,6 +357,29 @@ class HttpApiTests(unittest.TestCase):
         self.get_json("/api/author?lang=ur&name=nobody", expect=404)
         self.get_json("/static/../server.py", expect=404)
 
+    def test_library_reader_and_search(self):
+        lib = self.get_json("/api/library?lang=ur")
+        self.assertEqual(lib["total"], 1)
+        self.assertEqual(lib["books"][0]["book_id"], "namaz-ki-ahmiyat")
+        page1 = self.get_json("/api/reader?lang=ur&id=namaz-ki-ahmiyat&page=1")
+        self.assertEqual(page1["page"], 1)
+        self.assertEqual(page1["page_count"], 2)
+        self.assertIn("نماز", page1["text"])
+        self.assertFalse(page1["has_prev"])
+        self.assertTrue(page1["has_next"])
+        page2 = self.get_json("/api/reader?lang=ur&id=namaz-ki-ahmiyat&page=2")
+        self.assertIn("احکام", page2["text"])
+        self.get_json("/api/reader?lang=ur&id=namaz-ki-ahmiyat&page=99", expect=400)
+        self.get_json("/api/reader?lang=ur&id=unknown", expect=404)
+        search = self.get_json("/api/reader/search?lang=ur&id=namaz-ki-ahmiyat&q=" + urllib.parse.quote("نماز"))
+        self.assertEqual(len(search["matches"]), 2)
+        self.assertEqual(search["matches"][0]["page"], 1)
+        full = self.get_json("/api/library/search?q=" + urllib.parse.quote("احکام") + "&lang=ur")
+        self.assertEqual(len(full["results"]), 1)
+        self.assertEqual(full["results"][0]["book_id"], "namaz-ki-ahmiyat")
+        self.assertIn("⟦", full["results"][0]["snippet"])
+        self.get_json("/api/library/search", expect=400)
+
     def test_static_ui(self):
         status, body = self.get("/")
         self.assertEqual(status, 200)
@@ -327,8 +389,60 @@ class HttpApiTests(unittest.TestCase):
         status, js = self.get("/static/app.js")
         self.assertEqual(status, 200)
         self.assertIn("/api/books", js.decode("utf-8"))
+        self.assertIn("/api/reader", js.decode("utf-8"))
+        self.assertIn("searchMode", html)
+        self.assertIn("readerBackdrop", html)
         status, css = self.get("/static/style.css")
         self.assertEqual(status, 200)
+        self.assertIn(".reader-backdrop", css.decode("utf-8"))
+
+
+class LibraryUnitTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="maktaba-lib-"))
+        cls.lib_db = cls.tmp / "library.sqlite"
+        write_library_fixture(cls.lib_db)
+        cls.lib = Library(str(cls.lib_db))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_library_queries(self):
+        self.assertTrue(self.lib.available)
+        self.assertEqual(self.lib.count(), 1)
+        self.assertEqual(self.lib.keys("ur"), {"namaz-ki-ahmiyat"})
+        self.assertEqual(self.lib.keys("ar"), set())
+        book = self.lib.get_book("ur", "namaz-ki-ahmiyat")
+        self.assertEqual(book["title"], "نماز کی اہمیت")
+        self.assertEqual(self.lib.get_page("ur", "namaz-ki-ahmiyat", 1)["has_next"], True)
+        with self.assertRaises(ValueError):
+            self.lib.get_page("ur", "namaz-ki-ahmiyat", 0)
+        self.assertEqual(self.lib.search_in_book("ur", "namaz-ki-ahmiyat", "احکام")["matches"][0]["page"], 2)
+        with self.assertRaises(ValueError):
+            self.lib.search_in_book("ur", "namaz-ki-ahmiyat", "   ")
+        results = self.lib.search("نماز", lang="ur")
+        self.assertEqual(results[0]["book_id"], "namaz-ki-ahmiyat")
+        self.assertEqual(Library(str(self.tmp / "missing.sqlite")).count(), 0)
+
+    def test_text_normalization_and_quality(self):
+        self.assertEqual(normalize_text("\u202bہبتکم\u202c", "kitabosunnat"), "مکتبہ")
+        self.assertEqual(normalize_text("\ufeffhello\x00", "archive"), "hello")
+        ok, reason = text_quality_ok("www.example.com\n" * 30, "ur")
+        self.assertFalse(ok)
+        self.assertIn("repetitive_text", reason)
+        ok, reason = text_quality_ok("x" * 100 + "\f" * 9, "en")
+        self.assertFalse(ok)
+        self.assertIn("sparse_text", reason)
+        ok, reason = text_quality_ok("S¢é‹Ý¼ï´ " * 50, "hi")
+        self.assertFalse(ok)
+        self.assertIn("non_devanagari_text", reason)
+        ok, _ = text_quality_ok("यह हिंदी पाठ है। " * 50, "hi")
+        self.assertTrue(ok)
+        self.assertEqual(_fts_query("कुरआन"), '"कुरआन"*')
+        self.assertEqual(_fts_query("  نماز   کی "), '"نماز"* "کی"*')
+        self.assertEqual(_fts_query('a "b" c'), '"a"* "b"* "c"*')
 
 
 class McpServerTests(unittest.TestCase):
