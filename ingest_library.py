@@ -20,6 +20,8 @@ import argparse
 import collections
 import datetime as dt
 import hashlib
+import html as html_lib
+import http.cookiejar
 import json
 import os
 import re
@@ -73,7 +75,17 @@ CREATE TABLE IF NOT EXISTS library_pages (
     text TEXT NOT NULL,
     PRIMARY KEY (lang, book_id, page_no)
 );
-"""
+CREATE TABLE IF NOT EXISTS ocr_chunks (
+    lang TEXT NOT NULL,
+    book_id TEXT NOT NULL,
+    page_start INTEGER NOT NULL,
+    page_end INTEGER NOT NULL,
+    total_pages INTEGER NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    ingested_at TEXT NOT NULL,
+    PRIMARY KEY (lang, book_id, page_start, page_end)
+);
+""";
 
 
 def log(message: str) -> None:
@@ -183,66 +195,228 @@ def extract_pdf_text(pdf_path: Path, timeout: int = 240) -> str:
     return proc.stdout.decode("utf-8", "replace")
 
 
-def download_url(url: str, dest: Path, max_bytes: int) -> Tuple[bool, str, int, str]:
-    """Download URL to dest; returns (ok, kind, size, sha256)."""
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+DRIVE_ID_RE = re.compile(r"(?:[?&]id=|/file/d/|/d/)([A-Za-z0-9_-]{10,})")
+
+
+def drive_file_id(url: str) -> str:
+    """Return the Google Drive file id for common Drive URLs, or empty string."""
+    if not url:
+        return ""
     try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            cl = resp.headers.get("Content-Length")
-            if cl and cl.isdigit() and int(cl) > max_bytes:
-                return False, f"too_large:{cl}", 0, ""
-            ctype = (resp.headers.get("Content-Type") or "").lower()
-            if "text/html" in ctype or "application/xhtml" in ctype:
-                return False, "html_response", 0, ""
-            size = 0
-            h = hashlib.sha256()
-            with open(dest, "wb") as out:
-                while True:
-                    chunk = resp.read(1024 * 256)
-                    if not chunk:
-                        break
-                    size += len(chunk)
-                    if size > max_bytes:
-                        return False, "too_large_stream", 0, ""
-                    h.update(chunk)
-                    out.write(chunk)
-    except Exception as exc:
-        return False, f"download_error:{str(exc)[:90]}", 0, ""
-    if size == 0:
-        return False, "empty_file", 0, ""
-    head = dest.read_bytes()[:5]
-    if head.startswith(b"%PDF"):
-        return True, "pdf", size, h.hexdigest()
-    if head.startswith(b"<!DOCTYPE") or head.startswith(b"<html") or head.startswith(b"<HTML"):
-        return False, "html_file", 0, ""
-    return True, "bin", size, h.hexdigest()
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+    except Exception:
+        return ""
+    if not any(h in host for h in ("drive.google.com", "drive.usercontent.google.com", "docs.google.com")):
+        return ""
+    m = DRIVE_ID_RE.search(url)
+    return m.group(1) if m else ""
 
 
-def resolve_archive_item(book_id: str, max_bytes: int) -> Optional[Dict[str, Any]]:
-    """Resolve an archive.org identifier to a single original PDF + optional djvu.txt."""
-    import urllib.request as urlreq
+def parse_drive_confirm_form(html_text: str, base_url: str) -> Optional[str]:
+    """Parse a Drive virus-scan/interstitial HTML form into a download URL."""
+    form_match = re.search(r"<form\b[^>]*>(.*?)</form>", html_text, re.I | re.S)
+    if not form_match:
+        return None
+    form_tag = re.search(r"<form\b[^>]*>", html_text, re.I | re.S)
+    action_match = re.search(r'action\s*=\s*["\']([^"\']+)["\']', form_tag.group(0) if form_tag else "", re.I)
+    if not action_match:
+        return None
+    action = html_lib.unescape(action_match.group(1))
+    params: Dict[str, str] = {}
+    for inp in re.findall(r"<input\b[^>]*>", form_match.group(1), re.I | re.S):
+        nm = re.search(r'name\s*=\s*["\']([^"\']+)["\']', inp, re.I)
+        vm = re.search(r'value\s*=\s*["\']([^"\']*)["\']', inp, re.I)
+        if nm:
+            params[html_lib.unescape(nm.group(1))] = html_lib.unescape(vm.group(1)) if vm else ""
+    url = urllib.parse.urljoin(base_url, action)
+    if params:
+        parts = urllib.parse.urlsplit(url)
+        query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        query.extend(params.items())
+        url = urllib.parse.urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(query), parts.fragment)
+        )
+    return url
 
+
+def download_url(url: str, dest: Path, max_bytes: int) -> Tuple[bool, str, int, str]:
+    """Download URL to dest; returns (ok, kind, size, sha256).
+
+    Google Drive links are resolved through drive.usercontent.google.com and
+    confirmation-form HTML is followed with a cookie jar before retrying.
+    """
+    drive_id = drive_file_id(url)
+    if drive_id:
+        quoted = urllib.parse.quote(drive_id)
+        urls = [
+            f"https://drive.usercontent.google.com/download?id={quoted}&export=download&confirm=t",
+            f"https://drive.google.com/uc?export=download&id={quoted}&confirm=t",
+        ]
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    else:
+        urls = [url]
+        opener = urllib.request.build_opener()
+    seen = set()
+    last_error = ""
+    while urls:
+        candidate = urls.pop(0)
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        req = urllib.request.Request(candidate, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+        try:
+            with opener.open(req, timeout=45) as resp:
+                cl = resp.headers.get("Content-Length")
+                if cl and cl.isdigit() and int(cl) > max_bytes:
+                    return False, f"too_large:{cl}", 0, ""
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                if "text/html" in ctype or "application/xhtml" in ctype:
+                    if drive_id:
+                        raw = resp.read(min(max_bytes, 1024 * 1024))
+                        nxt = parse_drive_confirm_form(raw.decode("utf-8", "replace"), resp.geturl())
+                        if not nxt:
+                            fallback = f"https://drive.usercontent.google.com/download?id={urllib.parse.quote(drive_id)}&export=download&confirm=t"
+                            nxt = fallback if fallback not in seen else ""
+                        if nxt and nxt not in seen:
+                            urls.insert(0, nxt)
+                            continue
+                    return False, "html_response", 0, ""
+                size = 0
+                h = hashlib.sha256()
+                with open(dest, "wb") as out:
+                    while True:
+                        chunk = resp.read(1024 * 256)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        if size > max_bytes:
+                            return False, "too_large_stream", 0, ""
+                        h.update(chunk)
+                        out.write(chunk)
+        except Exception as exc:
+            last_error = f"download_error:{str(exc)[:90]}"
+            if urls:
+                continue
+            return False, last_error, 0, ""
+        if size == 0:
+            if urls:
+                continue
+            return False, "empty_file", 0, ""
+        with open(dest, "rb") as fh:
+            head = fh.read(5)
+        if head.startswith(b"%PDF"):
+            return True, "pdf", size, h.hexdigest()
+        if head.startswith((b"<!DOCTYPE", b"<html", b"<HTML")):
+            if drive_id:
+                try:
+                    with open(dest, "rb") as fh:
+                        body = fh.read(min(max_bytes, 1024 * 1024)).decode("utf-8", "replace")
+                    nxt = parse_drive_confirm_form(body, candidate)
+                except Exception:
+                    nxt = None
+                if nxt and nxt not in seen:
+                    urls.insert(0, nxt)
+                    continue
+            if urls:
+                continue
+            return False, "html_file", 0, ""
+        return True, "bin", size, h.hexdigest()
+    return False, (last_error or "download_error:drive_failed"), 0, ""
+
+
+def _archive_metadata(book_id: str) -> List[Dict[str, Any]]:
     meta_url = "https://archive.org/metadata/" + urllib.parse.quote(book_id)
     try:
-        req = urlreq.Request(meta_url, headers={"User-Agent": USER_AGENT})
-        meta = json.load(urlreq.urlopen(req, timeout=25))
-    except Exception:
-        return None
+        req = urllib.request.Request(meta_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            meta = json.load(resp)
+    except Exception as exc:
+        raise RuntimeError(f"archive metadata failed: {exc}") from exc
     files = meta.get("files") or []
-    pdfs = [f for f in files if str(f.get("name", "")).lower().endswith(".pdf")
-            and f.get("source") == "original" and str(f.get("private") or "").lower() != "true"]
-    pdfs = [f for f in pdfs if str(f.get("size", "0")).isdigit() and 0 < int(f["size"]) <= max_bytes]
-    if len(pdfs) != 1:
-        # multi-book archive items are ambiguous for a single record; skip for now
+    return files if isinstance(files, list) else []
+
+
+def _archive_pdfs_from_files(book_id: str, files: List[Dict[str, Any]], max_bytes: int) -> List[Dict[str, Any]]:
+    valid = []
+    for f in files:
+        name = str(f.get("name", ""))
+        if not name.lower().endswith(".pdf"):
+            continue
+        if str(f.get("private") or "").lower() == "true":
+            continue
+        size_raw = str(f.get("size", "0"))
+        if not size_raw.isdigit():
+            continue
+        size = int(size_raw)
+        if size <= 0 or size > max_bytes:
+            continue
+        valid.append({
+            "name": name,
+            "size": size,
+            "source": str(f.get("source") or ""),
+            "url": "https://archive.org/download/" + urllib.parse.quote(book_id) + "/" + urllib.parse.quote(name),
+        })
+    originals = [f for f in valid if f["source"] == "original"]
+    return originals if originals else valid
+
+
+def _archive_txt_for(files: List[Dict[str, Any]], book_id: str, pdf_name: Optional[str]) -> Optional[Dict[str, Any]]:
+    txts = [f for f in files if str(f.get("name", "")).lower().endswith("_djvu.txt")]
+    if not txts:
         return None
-    pdf = pdfs[0]
-    txt = next((f for f in files if str(f.get("name", "")).lower().endswith("_djvu.txt")), None)
+    chosen = None
+    if pdf_name:
+        stem = re.sub(r"\.pdf$", "", pdf_name, flags=re.I).casefold()
+        for t in txts:
+            name = str(t.get("name", ""))
+            if name.casefold().startswith(stem) or stem in name.casefold():
+                chosen = t
+                break
+    if chosen is None and len(txts) == 1:
+        chosen = txts[0]
+    if chosen is None:
+        return None
+    name = str(chosen.get("name", ""))
     return {
-        "pdf_name": pdf["name"],
-        "pdf_size": int(pdf["size"]),
-        "pdf_url": "https://archive.org/download/" + urllib.parse.quote(book_id) + "/" + urllib.parse.quote(pdf["name"]),
-        "txt_name": txt.get("name") if txt else None,
-        "txt_url": ("https://archive.org/download/" + urllib.parse.quote(book_id) + "/" + urllib.parse.quote(txt["name"])) if txt else None,
+        "txt_name": name,
+        "txt_url": "https://archive.org/download/" + urllib.parse.quote(book_id) + "/" + urllib.parse.quote(name),
+    }
+
+
+def archive_pdf_files(book_id: str, max_bytes: int) -> List[Dict[str, Any]]:
+    """List accessible original (or fallback derived) PDFs for an archive item."""
+    files = _archive_metadata(book_id)
+    if not files:
+        return []
+    return _archive_pdfs_from_files(book_id, files, max_bytes)
+
+
+def resolve_archive_item(book_id: str, max_bytes: int, preferred_pdf: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Resolve an archive.org item to one PDF (preferred filename or sole original PDF) + optional djvu.txt."""
+    files = _archive_metadata(book_id)
+    if not files:
+        return None
+    pdfs = _archive_pdfs_from_files(book_id, files, max_bytes)
+    chosen = None
+    if preferred_pdf:
+        target = str(preferred_pdf)
+        chosen = next((f for f in pdfs if f["name"] == target), None)
+        if chosen is None:
+            base = os.path.basename(target)
+            chosen = next((f for f in pdfs if os.path.basename(f["name"]) == base), None)
+        if chosen is None:
+            return None
+    elif len(pdfs) == 1:
+        chosen = pdfs[0]
+    else:
+        return None
+    txt = _archive_txt_for(files, book_id, chosen["name"])
+    return {
+        "pdf_name": chosen["name"],
+        "pdf_size": chosen["size"],
+        "pdf_url": chosen["url"],
+        "txt_name": txt.get("txt_name") if txt else None,
+        "txt_url": txt.get("txt_url") if txt else None,
     }
 
 
@@ -278,6 +452,7 @@ def ingest_one(
     min_text_chars: int,
     work_dir: Path,
     replace: bool,
+    preferred_archive_pdf: Optional[str] = None,
 ) -> str:
     """Returns status string: 'ingested', 'exists', or 'skip:<reason>'."""
     lang = cand["lang"]
@@ -295,16 +470,20 @@ def ingest_one(
         txt_name = None
         pdf_size = 0
         sha = ""
+        resolved_pdf_url = ""
         if pdf_url:
             ok, kind, size, sha = download_url(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
                 return f"skip:download:{kind}"
             pdf_size = size
-        elif cand.get("source") == "archive":
-            resolved = resolve_archive_item(book_id, max_bytes)
+        elif cand.get("source") == "archive" or cand.get("archive_item"):
+            archive_id = str(cand.get("archive_item") or book_id)
+            preferred = cand.get("archive_pdf") or preferred_archive_pdf
+            resolved = resolve_archive_item(archive_id, max_bytes, preferred_pdf=preferred)
             if not resolved:
                 return "skip:archive_no_single_pdf"
             pdf_url = resolved["pdf_url"]
+            resolved_pdf_url = pdf_url
             txt_url = resolved["txt_url"]
             ok, kind, size, sha = download_url(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
@@ -364,7 +543,7 @@ def ingest_one(
             "year": cand.get("year", ""),
             "source": cand.get("source", ""),
             "source_page": cand.get("page", "") or cand.get("url", ""),
-            "source_pdf": cand.get("pdf", ""),
+            "source_pdf": cand.get("pdf", "") or resolved_pdf_url,
             "s3_prefix": prefix,
             "original_key": original_key,
             "original_size": pdf_size,
@@ -395,7 +574,7 @@ def ingest_one(
                 lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
                 cand.get("maslak", ""), cand.get("century"), prefix, original_key, pdf_size, sha,
                 text_key, len(text), page_count, text_source, cand.get("source", ""),
-                cand.get("page", "") or cand.get("url", ""), cand.get("pdf", ""), now,
+                cand.get("page", "") or cand.get("url", ""), cand.get("pdf", "") or resolved_pdf_url, now,
             ),
         )
         con.executemany(

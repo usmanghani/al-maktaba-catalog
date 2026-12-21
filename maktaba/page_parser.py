@@ -205,6 +205,17 @@ def check_ocr_config() -> Dict[str, Any]:
                 "key_present": bool(_read_key())}
 
 
+def pdf_page_count(pdf_path: str | Path, timeout: float = 30.0) -> int:
+    """Return the number of pages in a PDF using pdfinfo."""
+    proc = subprocess.run(["pdfinfo", str(pdf_path)], capture_output=True, text=True, timeout=timeout)
+    if proc.returncode != 0:
+        raise RuntimeError(f"pdfinfo failed ({proc.returncode}): {proc.stderr[:300]}")
+    m = re.search(r"^Pages:\s+(\d+)", proc.stdout, re.M)
+    if not m:
+        raise RuntimeError("pdfinfo did not report Pages")
+    return int(m.group(1))
+
+
 def rasterize_pdf(
     pdf_path: str | Path,
     out_dir: str | Path,
@@ -260,8 +271,13 @@ def parse_pdf(
     backend: Optional[str] = None,
     base_url: Optional[str] = None,
     max_tokens: int = 4096,
+    first_page: Optional[int] = None,
+    last_page: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
-    pages = rasterize_pdf(pdf_path, pages_dir, dpi=dpi, max_dim=max_dim, max_pages=max_pages)
+    pages = rasterize_pdf(
+        pdf_path, pages_dir, dpi=dpi, max_dim=max_dim, max_pages=max_pages,
+        first_page=first_page, last_page=last_page,
+    )
     n_workers = max(1, int(workers or os.environ.get("MAKTABA_OCR_CONCURRENCY") or 2))
     results: List[Dict[str, Any]] = [{} for _ in pages]
 

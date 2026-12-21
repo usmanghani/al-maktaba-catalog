@@ -163,7 +163,7 @@ def main(argv: Optional[list] = None) -> int:
                 task = claim_task(
                     qcon, WORKER_ID, args.lease_seconds, args.max_per_source,
                     source_limits={"archive": args.max_per_source_archive},
-                    allowed_types=["book", "discover"],
+                    allowed_types=["book", "discover", "archive_file"],
                 )
             except sqlite3.OperationalError as exc:
                 log(f"CLAIM busy/error: {exc}")
@@ -198,6 +198,13 @@ def main(argv: Optional[list] = None) -> int:
             retry_error: Optional[str] = None
             result_text = ""
             try:
+                payload: Dict[str, Any] = {}
+                try:
+                    loaded = json.loads(task.get("payload") or "{}")
+                    if isinstance(loaded, dict):
+                        payload = loaded
+                except Exception:
+                    payload = {}
                 if (task.get("task_type") or "book") == "discover":
                     from maktaba.discovery import run_discovery
                     source = task.get("source") or ""
@@ -207,16 +214,37 @@ def main(argv: Optional[list] = None) -> int:
                     inc_done = 1
                     log(f"DONE task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
                 else:
-                    cand = fetch_catalog_row(cat_con, task["lang"], task["book_id"])
+                    task_type = task.get("task_type") or "book"
+                    payload_cand = payload.get("candidate") if isinstance(payload.get("candidate"), dict) else None
+                    if task_type == "archive_file" and payload_cand is not None:
+                        cand = dict(payload_cand)
+                        if not cand.get("book_id"):
+                            cand["book_id"] = task["book_id"]
+                        if not cand.get("lang"):
+                            cand["lang"] = task["lang"]
+                    else:
+                        catalog_lang = payload.get("lang") or task["lang"]
+                        catalog_bid = payload.get("catalog_book_id") or task["book_id"]
+                        cand = fetch_catalog_row(cat_con, catalog_lang, catalog_bid)
                     if cand is None:
                         result_text = "skip:catalog_missing"
                         complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
                         inc_skipped = 1
                         log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
                     else:
+                        task_max_mb = float(args.max_mb or 0.0)
+                        try:
+                            payload_max_mb = float(payload.get("max_mb") or 0.0)
+                        except (TypeError, ValueError):
+                            payload_max_mb = 0.0
+                        if payload_max_mb > 0:
+                            task_max_mb = min(200.0, max(task_max_mb, payload_max_mb))
+                        task_max_bytes = int(task_max_mb * 1024 * 1024)
+                        preferred_archive_pdf = payload.get("archive_pdf") or cand.get("archive_pdf")
                         res = ingest_one(
-                            cand, lib_con, args.bucket, args.profile, max_bytes,
+                            cand, lib_con, args.bucket, args.profile, task_max_bytes,
                             args.min_text_chars, worker_work_dir, False,
+                            preferred_archive_pdf=preferred_archive_pdf,
                         )
                         if res.startswith("ingested"):
                             result_text = res
@@ -228,7 +256,7 @@ def main(argv: Optional[list] = None) -> int:
                             complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
                             inc_skipped = 1
                             log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
-                        elif "download_error" in res:
+                        elif "download_error" in res or "html_response" in res or "html_file" in res:
                             retry_error = res
                         else:
                             result_text = res

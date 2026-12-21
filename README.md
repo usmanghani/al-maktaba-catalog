@@ -262,6 +262,36 @@ Example client config (Claude Desktop / MCP-capable agent):
 }
 ```
 
+## Skipped-task recovery pipeline
+
+`recover_skipped.py` reads skipped/failed queue rows and creates bounded recovery
+tasks while keeping the original rows untouched as provenance:
+
+- `too_large`: new task with payload `max_mb` (hard cap 200 MB), streamed download.
+- `drive`: Drive links resolved via `drive.usercontent.google.com` / confirmation forms;
+  attempts alternate catalog copy with the same `work_key` before queueing.
+- `ocr`: chunked OCR task payload (`page_chunk=25`); each chunk is stored in `library_pages`
+  and automatically enqueues the next page-range task until the whole PDF is OCR'd.
+- `archive_multi`: fetches archive.org metadata; one PDF -> book task with `archive_pdf`;
+  multiple PDFs -> one `archive_file` task per `(archive_item, filename)` with synthetic
+  `archivefile:<lang>:<item>:<hash>` book ids.
+- `exists`: marked `recovered_existing`; no fetch.
+
+Provenance tables in `queue.sqlite`: `recovery_links` (original_task_id -> target_task_id,
+group, action, live outcome) and `recovery_archive_files` (deferred archive files).
+Run bounded recovery once:
+```sh
+python3 recover_skipped.py --all --ocr-limit 20 --archive-metadata-limit 20 --max-queue-depth 400
+python3 recover_skipped.py --report
+```
+Installed timer: `maktaba-recovery.timer` runs hourly with OCR limit 2/run (<=48 books/day)
+and archive metadata 25/run, keeping production throttled. Reload/install:
+```sh
+sudo cp deploy/maktaba-recovery.service deploy/maktaba-recovery.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now maktaba-recovery.timer
+```
+
 ## Tests
 
 ```sh
@@ -272,7 +302,7 @@ Tests build small fixture catalog + library databases (including Urdu/Arabic sea
 optional fields, filters, pagination, validation, curated authors/variants, source URLs, paged
 reader/in-book search/full-text search) and exercise the query layers, HTTP API over a real
 socket, queue leases/retry/throttling/stats, text quality gates, and the MCP server over stdio.
-Current suite: 33 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`, `tests/test_benchmark.py`).
+Current suite: 41 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`, `tests/test_benchmark.py`, `tests/test_recovery.py`).
 
 ## Data source & attribution
 

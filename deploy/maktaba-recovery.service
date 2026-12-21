@@ -1,0 +1,21 @@
+[Unit]
+Description=Al-Maktaba bounded skipped-task recovery enqueuer
+After=network-online.target meilisearch.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/recover_skipped.py --all --ocr-limit 2 --ocr-chunk-pages 25 --too-large-limit 20 --too-large-max-mb 200 --drive-limit 20 --drive-max-mb 200 --archive-metadata-limit 25 --archive-file-limit 100 --archive-max-mb 200 --max-queue-depth 400
+TimeoutStartSec=900
+Nice=5
+Slice=maktaba-ingest.slice
+MemoryHigh=256M
+MemoryMax=512M
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal

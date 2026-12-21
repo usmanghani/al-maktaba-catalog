@@ -139,6 +139,7 @@ def claim_task(
     now: Optional[float] = None,
     source_limits: Optional[Dict[str, int]] = None,
     allowed_types: Optional[List[str]] = None,
+    same_type_source_limit: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Atomically lease one queued task, respecting per-source concurrency."""
     now = time.time() if now is None else now
@@ -163,6 +164,9 @@ def claim_task(
             ph = ",".join("?" for _ in allowed_types)
             type_sql = f" AND COALESCE(q.task_type,'book') IN ({ph})"
             type_params = list(allowed_types)
+        same_type_sql = ""
+        if same_type_source_limit:
+            same_type_sql = " AND COALESCE(a.task_type,'book') = COALESCE(q.task_type,'book') "
         row = con.execute(
             "SELECT q.id, q.lang, q.book_id, q.source, q.fann, q.priority, q.task_type, q.payload, "
             "q.attempts, q.max_attempts "
@@ -170,7 +174,8 @@ def claim_task(
             "WHERE q.status='queued' AND (q.available_at IS NULL OR q.available_at <= ?) "
             f"{type_sql} "
             "AND (SELECT COUNT(*) FROM tasks a WHERE a.status='leased' "
-            "     AND a.lease_until > ? AND COALESCE(a.source,'') = COALESCE(q.source,'')) "
+            "     AND a.lease_until > ? AND COALESCE(a.source,'') = COALESCE(q.source,'') "
+            f"     {same_type_sql}) "
             f"< ({limit_expr}) "
             "ORDER BY q.priority DESC, q.id ASC LIMIT 1",
             (now, *type_params, now, *limit_params),

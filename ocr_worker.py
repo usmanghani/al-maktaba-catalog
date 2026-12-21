@@ -40,11 +40,12 @@ from ingest_library import (
     resolve_archive_item,
     slug_for,
 )
-from maktaba.page_parser import check_ocr_config, parse_pdf
+from maktaba.page_parser import check_ocr_config, parse_pdf, pdf_page_count
 from maktaba.queue_store import (
     claim_task,
     complete_task,
     connect_queue,
+    enqueue_tasks,
     init_queue,
     register_worker,
     requeue_task,
@@ -118,17 +119,28 @@ def process_ocr_task(
     lib_con: sqlite3.Connection,
     args: argparse.Namespace,
     work_root: Path,
+    qcon: Optional[sqlite3.Connection] = None,
 ) -> str:
-    payload = {}
+    payload: Dict[str, Any] = {}
     try:
-        payload = json.loads(task.get("payload") or "{}")
+        loaded = json.loads(task.get("payload") or "{}")
+        if isinstance(loaded, dict):
+            payload = loaded
     except Exception:
         payload = {}
     catalog_book_id = payload.get("catalog_book_id") or task["book_id"]
     if catalog_book_id.startswith("__ocr__:"):
         catalog_book_id = catalog_book_id.split(":", 1)[1]
     lang = payload.get("lang") or task["lang"]
-    cand = fetch_catalog_row(cat_con, lang, catalog_book_id)
+    cand = None
+    if isinstance(payload.get("candidate"), dict):
+        cand = dict(payload["candidate"])
+        cand.setdefault("lang", lang)
+        if not cand.get("book_id"):
+            cand["book_id"] = catalog_book_id
+        catalog_book_id = cand["book_id"]
+    else:
+        cand = fetch_catalog_row(cat_con, lang, catalog_book_id)
     if cand is None:
         return "skip:catalog_missing"
 
@@ -137,18 +149,29 @@ def process_ocr_task(
     tmpdir = Path(tempfile.mkdtemp(prefix="ocr-", dir=str(work_root)))
     try:
         pdf_path = tmpdir / "book.pdf"
-        max_bytes = int(args.max_mb * 1024 * 1024)
-        pdf_url = cand.get("pdf") or ""
+        task_max_mb = float(args.max_mb or 0.0)
+        try:
+            payload_max_mb = float(payload.get("max_mb") or 0.0)
+        except (TypeError, ValueError):
+            payload_max_mb = 0.0
+        if payload_max_mb > 0:
+            task_max_mb = min(200.0, max(task_max_mb, payload_max_mb))
+        max_bytes = int(task_max_mb * 1024 * 1024)
+        pdf_url = payload.get("pdf") or cand.get("pdf") or ""
+        resolved_pdf_url = ""
         txt_url = None
         if pdf_url:
             ok, kind, pdf_size, sha = download_url(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
                 return f"skip:download:{kind}"
-        elif cand.get("source") == "archive":
-            resolved = resolve_archive_item(book_id, max_bytes)
+        elif cand.get("source") == "archive" or cand.get("archive_item"):
+            archive_id = str(cand.get("archive_item") or book_id)
+            preferred = payload.get("archive_pdf") or cand.get("archive_pdf")
+            resolved = resolve_archive_item(archive_id, max_bytes, preferred_pdf=preferred)
             if not resolved:
                 return "skip:archive_no_single_pdf"
             pdf_url = resolved["pdf_url"]
+            resolved_pdf_url = pdf_url
             txt_url = resolved.get("txt_url")
             ok, kind, pdf_size, sha = download_url(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
@@ -156,23 +179,64 @@ def process_ocr_task(
         else:
             return "skip:no_pdf_url"
 
+        try:
+            page_chunk = int(payload.get("page_chunk") or 0)
+        except (TypeError, ValueError):
+            page_chunk = 0
+        try:
+            page_start = max(1, int(payload.get("page_start") or 1))
+        except (TypeError, ValueError):
+            page_start = 1
         pages_dir = tmpdir / "pages"
-        results = parse_pdf(
-            pdf_path, pages_dir, max_pages=args.max_pages, dpi=args.page_dpi,
-            max_dim=args.page_max_dim, workers=args.page_concurrency,
-            model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
-            max_tokens=args.max_tokens,
-        )
+        if page_chunk > 0:
+            total_pages = pdf_page_count(pdf_path)
+            if page_start > total_pages:
+                return "skip:no_pages_rendered"
+            page_end = min(total_pages, page_start + page_chunk - 1)
+            results = parse_pdf(
+                pdf_path, pages_dir, max_pages=page_chunk, dpi=args.page_dpi,
+                max_dim=args.page_max_dim, workers=args.page_concurrency,
+                model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
+                max_tokens=args.max_tokens, first_page=page_start, last_page=page_end,
+            )
+            actual_page_nos = list(range(page_start, page_start + len(results)))
+        else:
+            results = parse_pdf(
+                pdf_path, pages_dir, max_pages=args.max_pages, dpi=args.page_dpi,
+                max_dim=args.page_max_dim, workers=args.page_concurrency,
+                model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
+                max_tokens=args.max_tokens,
+            )
+            actual_page_nos = list(range(1, len(results) + 1))
+            page_start = 1
+            page_end = len(results)
+            total_pages = len(results)
         if not results:
             return "skip:no_pages_rendered"
+
+        pages_out = tmpdir / "pages_out"
+        pages_out.mkdir(parents=True, exist_ok=True)
         pages_text: List[str] = []
-        for res in results:
+        for res, actual_no in zip(results, actual_page_nos):
             pages_text.append(normalize_text(res.get("text") or ""))
-        text = "\n\n\f\n\n".join(pages_text)
+            image_path = Path(res.get("image") or "")
+            if image_path.is_file():
+                image_path.replace(pages_out / f"page-{actual_no:04d}.jpg")
         combined_chars = sum(len(t) for t in pages_text)
         if combined_chars < args.min_text_chars:
             return f"skip:ocr_no_text:{combined_chars}"
-        page_count = len(pages_text)
+
+        existing_rows = lib_con.execute(
+            "SELECT page_no, text FROM library_pages WHERE lang=? AND book_id=? "
+            "AND NOT (page_no BETWEEN ? AND ?)",
+            (lang, book_id, page_start, page_end),
+        ).fetchall()
+        merged_pages: Dict[int, str] = {int(r[0]): str(r[1]) for r in existing_rows}
+        merged_pages.update(dict(zip(actual_page_nos, pages_text)))
+        ordered_pages = [merged_pages[p] for p in sorted(merged_pages)]
+        text = "\n\n\f\n\n".join(ordered_pages)
+        text_chars_total = sum(len(t) for t in ordered_pages)
+
         slug = slug_for(lang, book_id)
         prefix = f"library/{lang}/{fann}/{slug}"
         original_key = f"{prefix}/book.pdf"
@@ -195,14 +259,14 @@ def process_ocr_task(
             "year": cand.get("year", ""),
             "source": cand.get("source", ""),
             "source_page": cand.get("page", "") or "",
-            "source_pdf": cand.get("pdf", ""),
+            "source_pdf": cand.get("pdf", "") or resolved_pdf_url,
             "s3_prefix": prefix,
             "original_key": original_key,
             "original_size": pdf_size,
             "original_sha256": sha,
             "text_key": text_key,
-            "text_chars": combined_chars,
-            "page_count": page_count,
+            "text_chars": text_chars_total,
+            "page_count": total_pages,
             "content_source": "vlm_ocr",
             "ocr_backend": results[0].get("backend") or args.backend or "",
             "ocr_model": ocr_model,
@@ -213,13 +277,14 @@ def process_ocr_task(
         meta_path = tmpdir / "metadata.json"
         meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=1), encoding="utf-8")
 
-        aws_upload(args.profile, args.bucket, original_key, pdf_path, "application/pdf")
+        if page_start == 1:
+            aws_upload(args.profile, args.bucket, original_key, pdf_path, "application/pdf")
         aws_upload(args.profile, args.bucket, text_key, content_path, "text/plain; charset=utf-8")
         aws_upload(args.profile, args.bucket, meta_key, meta_path, "application/json")
-        sync_pages_to_s3(args.profile, args.bucket, pages_dir, prefix)
+        if any(pages_out.iterdir()):
+            sync_pages_to_s3(args.profile, args.bucket, pages_out, prefix)
 
         lib_con.execute("DELETE FROM library WHERE lang = ? AND book_id = ?", (lang, book_id))
-        lib_con.execute("DELETE FROM library_pages WHERE lang = ? AND book_id = ?", (lang, book_id))
         lib_con.execute(
             "INSERT INTO library (lang, book_id, title, author, fann, maslak, century, s3_prefix, "
             "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
@@ -228,18 +293,56 @@ def process_ocr_task(
             (
                 lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
                 cand.get("maslak", ""), cand.get("century"), prefix, original_key, pdf_size, sha,
-                text_key, combined_chars, page_count, "vlm_ocr", cand.get("source", ""),
-                cand.get("page", "") or "", cand.get("pdf", ""), now,
+                text_key, text_chars_total, total_pages, "vlm_ocr", cand.get("source", ""),
+                cand.get("page", "") or "", cand.get("pdf", "") or resolved_pdf_url, now,
             ),
         )
+        lib_con.execute(
+            "DELETE FROM library_pages WHERE lang = ? AND book_id = ? AND page_no BETWEEN ? AND ?",
+            (lang, book_id, page_start, page_end),
+        )
         lib_con.executemany(
-            "INSERT INTO library_pages (lang, book_id, page_no, text) VALUES (?, ?, ?, ?)",
-            [(lang, book_id, i + 1, t) for i, t in enumerate(pages_text)],
+            "INSERT OR REPLACE INTO library_pages (lang, book_id, page_no, text) VALUES (?, ?, ?, ?)",
+            [(lang, book_id, pno, txt) for pno, txt in zip(actual_page_nos, pages_text)],
+        )
+        lib_con.execute(
+            "INSERT OR REPLACE INTO ocr_chunks "
+            "(lang, book_id, page_start, page_end, total_pages, model, ingested_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (lang, book_id, page_start, page_end, total_pages, ocr_model, now),
         )
         lib_con.commit()
         from maktaba.search import reindex_book_from_con
         reindex_book_from_con(lib_con, lang, book_id, wait=False)
-        return f"ingested:ocr:{page_count}p,{combined_chars}c,{pdf_size}b,{ocr_model}"
+
+        if page_chunk > 0 and qcon is not None and page_end < total_pages:
+            next_start = page_end + 1
+            next_payload: Dict[str, Any] = {
+                "catalog_book_id": catalog_book_id,
+                "lang": lang,
+                "page_start": next_start,
+                "page_chunk": page_chunk,
+            }
+            if isinstance(payload.get("candidate"), dict):
+                next_payload["candidate"] = payload["candidate"]
+            if payload.get("max_mb"):
+                next_payload["max_mb"] = payload["max_mb"]
+            enqueue_tasks(qcon, [{
+                "lang": lang,
+                "book_id": f"__ocr__:{catalog_book_id}__p{next_start}",
+                "source": task.get("source") or cand.get("source") or "",
+                "fann": fann,
+                "priority": int(task.get("priority") or 0),
+                "task_type": "ocr",
+                "payload": next_payload,
+                "max_attempts": 2,
+            }])
+        if page_chunk > 0:
+            return (
+                f"ingested:ocr_chunk:{page_start}-{page_end}/{total_pages}:"
+                f"{len(pages_text)}p,{combined_chars}c,{pdf_size}b,{ocr_model}"
+            )
+        return f"ingested:ocr:{len(pages_text)}p,{combined_chars}c,{pdf_size}b,{ocr_model}"
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -326,7 +429,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 STOP.wait(10.0)
                 continue
             try:
-                task = claim_task(qcon, WORKER_ID, args.lease_seconds, max_per_source=1, allowed_types=["ocr"])
+                task = claim_task(
+                    qcon, WORKER_ID, args.lease_seconds, max_per_source=2,
+                    allowed_types=["ocr"], same_type_source_limit=True,
+                )
             except sqlite3.OperationalError as exc:
                 log(f"CLAIM busy/error: {exc}")
                 STOP.wait(2.0)
@@ -361,7 +467,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             inc_done = inc_skipped = inc_failed = 0
             retry_error: Optional[str] = None
             try:
-                res = process_ocr_task(task, cat_con, lib_con, args, work_root)
+                res = process_ocr_task(task, cat_con, lib_con, args, work_root, qcon=qcon)
                 if res.startswith("ingested"):
                     complete_task(qcon, task_id, WORKER_ID, "done", res)
                     inc_done = 1
