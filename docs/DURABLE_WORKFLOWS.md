@@ -51,7 +51,12 @@ sources.json + connectors
 - Do not hold a DB transaction while downloading/OCR-ing. Long work happens inside durable
   activities/steps; metadata commits are short.
 - OCR is its own child workflow/activity per page with cache keyed by file SHA; OCR failure doesn't
-  discard the archived original.
+  discard the archived original. The local worker uses `maktaba/page_parser.py` (VLM over
+  OpenRouter/OpenAI-compatible endpoint; default `qwen/qwen3-vl-30b-a3b-instruct`, alternatives
+  `deepseek/deepseek-v4.1-flash-1214` or self-hosted DeepSeek-OCR via vLLM). Page JPEGs are
+  written to S3 and rendered by the reader.
+- Search is an external index (Meilisearch active now; Turbopuffer/OpenSearch/Quickwit are drop-in
+  production targets); `index_book` is an idempotent activity/step keyed by `(lang,book_id,page)`.
 - Human review/takedown is a signal/update to the workflow; no manual SQL edits.
 
 ## Temporal on AWS

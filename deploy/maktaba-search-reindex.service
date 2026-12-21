@@ -1,0 +1,19 @@
+[Unit]
+Description=Al-Maktaba Meilisearch backfill reindex
+After=network-online.target meilisearch.service
+Wants=network-online.target meilisearch.service
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+ExecStart=/usr/bin/python3.12 -m maktaba.search reindex --batch-size 400
+TimeoutStartSec=7200
+Nice=10
+MemoryHigh=300M
+MemoryMax=512M
+StandardOutput=journal
+StandardError=journal

@@ -20,14 +20,16 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 QUEUE_WORKERS = [f"maktaba-queue-worker@{i}.service" for i in range(1, 9)]
+OCR_WORKERS = [f"maktaba-ocr-worker@{i}.service" for i in range(1, 3)]
 CORE_UNITS = [
     "agentfs.service",
+    "meilisearch.service",
     "maktaba-catalog.service",
     "maktaba-queue-producer.service",
     "maktaba-queue-monitor.service",
     "sync-dotfiles.timer",
 ]
-ALL_UNITS = CORE_UNITS + QUEUE_WORKERS
+ALL_UNITS = CORE_UNITS + QUEUE_WORKERS + OCR_WORKERS
 STATE_FILE = Path("/data/maktaba/watchdog-state.json")
 QUEUE_STATS_FILE = Path("/data/maktaba/queue-stats.json")
 

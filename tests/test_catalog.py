@@ -22,7 +22,39 @@ from build_catalog import build_catalog  # noqa: E402
 from maktaba.catalog import Catalog  # noqa: E402
 from app.server import create_server  # noqa: E402
 from ingest_library import init_library_db, normalize_text, text_quality_ok  # noqa: E402
-from maktaba.library import Library, _fts_query  # noqa: E402
+from maktaba.library import Library  # noqa: E402
+
+
+class FakeSearch:
+    """In-memory stand-in for the external search engine in HTTP/API tests."""
+
+    def __init__(self, pages, title):
+        self.pages = pages
+        self.title = title
+
+    def search_books(self, q, lang=None, limit=20):
+        query = (q or "").strip()
+        if not query:
+            return []
+        for page_no, text in enumerate(self.pages, 1):
+            if query in text:
+                return [{
+                    "lang": "ur", "book_id": "namaz-ki-ahmiyat", "title": self.title,
+                    "author": "امام احمد رضا خان", "fann": "fiqh", "maslak": "ahlesunnat",
+                    "century": 13, "source": "archive", "page": page_no,
+                    "snippet": text.replace(query, f"⟦{query}⟧"),
+                }]
+        return []
+
+    def search_book(self, lang, book_id, q, limit=50):
+        query = (q or "").strip()
+        if not query:
+            raise ValueError("missing search query q")
+        matches = [
+            {"page": page_no, "snippet": text.replace(query, f"⟦{query}⟧")}
+            for page_no, text in enumerate(self.pages, 1) if query in text
+        ][:limit]
+        return {"total": len(matches), "matches": matches}
 
 
 def write_library_fixture(lib_db: Path) -> None:
@@ -44,11 +76,6 @@ def write_library_fixture(lib_db: Path) -> None:
     con.executemany(
         "INSERT INTO library_pages (lang, book_id, page_no, text) VALUES (?, ?, ?, ?)",
         [("ur", "namaz-ki-ahmiyat", i + 1, p) for i, p in enumerate(pages)],
-    )
-    con.execute(
-        "INSERT INTO library_fts (lang, book_id, title, author, fann, maslak, century, body) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        ("ur", "namaz-ki-ahmiyat", "نماز کی اہمیت", "امام احمد رضا خان", "fiqh", "ahlesunnat", 13, "\n".join(pages)),
     )
     con.commit()
     con.close()
@@ -279,7 +306,10 @@ class HttpApiTests(unittest.TestCase):
         build_catalog(data_dir, cls.db_path)
         cls.library_db = cls.tmp / "library.sqlite"
         write_library_fixture(cls.library_db)
-        cls.server = create_server(str(cls.db_path), host="127.0.0.1", port=0, quiet=True, library_db=str(cls.library_db))
+        cls.server = create_server(
+            str(cls.db_path), host="127.0.0.1", port=0, quiet=True, library_db=str(cls.library_db),
+            search_client=FakeSearch(["نماز کی اہمیت اور فضیلت", "اس صفحے میں نماز کے احکام ہیں"], "نماز کی اہمیت"),
+        )
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -422,14 +452,12 @@ class LibraryUnitTests(unittest.TestCase):
         self.assertEqual(self.lib.keys("ar"), set())
         book = self.lib.get_book("ur", "namaz-ki-ahmiyat")
         self.assertEqual(book["title"], "نماز کی اہمیت")
-        self.assertEqual(self.lib.get_page("ur", "namaz-ki-ahmiyat", 1)["has_next"], True)
+        page = self.lib.get_page("ur", "namaz-ki-ahmiyat", 1)
+        self.assertEqual(page["has_next"], True)
+        self.assertFalse(page["image_available"])
+        self.assertIsNone(page["image_key"])
         with self.assertRaises(ValueError):
             self.lib.get_page("ur", "namaz-ki-ahmiyat", 0)
-        self.assertEqual(self.lib.search_in_book("ur", "namaz-ki-ahmiyat", "احکام")["matches"][0]["page"], 2)
-        with self.assertRaises(ValueError):
-            self.lib.search_in_book("ur", "namaz-ki-ahmiyat", "   ")
-        results = self.lib.search("نماز", lang="ur")
-        self.assertEqual(results[0]["book_id"], "namaz-ki-ahmiyat")
         self.assertEqual(Library(str(self.tmp / "missing.sqlite")).count(), 0)
 
     def test_text_normalization_and_quality(self):
@@ -446,9 +474,6 @@ class LibraryUnitTests(unittest.TestCase):
         self.assertIn("non_devanagari_text", reason)
         ok, _ = text_quality_ok("यह हिंदी पाठ है। " * 50, "hi")
         self.assertTrue(ok)
-        self.assertEqual(_fts_query("कुरआन"), '"कुरआन"*')
-        self.assertEqual(_fts_query("  نماز   کی "), '"نماز"* "کی"*')
-        self.assertEqual(_fts_query('a "b" c'), '"a"* "b"* "c"*')
 
 
 class McpServerTests(unittest.TestCase):

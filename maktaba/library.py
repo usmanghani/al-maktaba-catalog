@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import os
-import re
 import sqlite3
-import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -49,23 +47,6 @@ META_FIELDS = (
     "source",
     "source_page",
 )
-
-
-def _fts_query(text: str) -> str:
-    """Build a safe FTS5 prefix query, keeping combining marks in each token.
-
-    Python's ``\\w`` drops Indic/Arabic combining marks, which split words like
-    Devanagari "कुरआन" into tiny prefix tokens and can make FTS5 snippet() very slow.
-    """
-    tokens = []
-    for part in re.findall(r"[^\s\"'()*:^]+", text or "", re.UNICODE):
-        cleaned = "".join(
-            ch for ch in part
-            if ch.isalnum() or unicodedata.category(ch).startswith("M") or ch in "\u200c\u200d"
-        )
-        if cleaned:
-            tokens.append(cleaned)
-    return " ".join('"' + token.replace('"', '""') + '"*' for token in tokens[:12])
 
 
 class Library:
@@ -143,6 +124,10 @@ class Library:
                 "SELECT text FROM library_pages WHERE lang = ? AND book_id = ? AND page_no = ?",
                 (lang, book_id, page),
             ).fetchone()
+        content_source = book.get("content_source") or ""
+        image_available = content_source in ("vlm_ocr", "ocr")
+        s3_prefix = book.get("s3_prefix") or ""
+        image_key = f"{s3_prefix}/pages/page-{page:04d}.jpg" if image_available and s3_prefix else None
         return {
             "book": book,
             "page": page,
@@ -150,55 +135,6 @@ class Library:
             "text": row["text"] if row else "",
             "has_prev": page > 1,
             "has_next": page < page_count,
+            "image_available": image_available,
+            "image_key": image_key,
         }
-
-    def search_in_book(self, lang: str, book_id: str, q: str, limit: int = 50) -> Dict[str, Any]:
-        book = self.get_book(lang, book_id)
-        if not book:
-            return {"total": 0, "matches": []}
-        query = (q or "").strip()
-        if not query:
-            raise ValueError("missing search query q")
-        limit = max(1, min(int(limit), 200))
-        pattern = re.compile(re.escape(query), re.IGNORECASE | re.UNICODE)
-        matches: List[Dict[str, Any]] = []
-        with self._connect() as con:
-            rows = con.execute(
-                "SELECT page_no, text FROM library_pages WHERE lang = ? AND book_id = ? ORDER BY page_no",
-                (lang, book_id),
-            ).fetchall()
-        for row in rows:
-            text = row["text"] or ""
-            for m in pattern.finditer(text):
-                start = max(0, m.start() - 60)
-                end = min(len(text), m.end() + 90)
-                snippet = re.sub(r"\s+", " ", text[start:end]).strip()
-                matches.append({"page": row["page_no"], "snippet": snippet})
-                if len(matches) >= limit:
-                    break
-            if len(matches) >= limit:
-                break
-        return {"total": len(matches), "matches": matches, "page_count": book.get("page_count")}
-
-    def search(self, q: str, lang: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
-        if not self.available:
-            return []
-        fq = _fts_query(q)
-        if not fq:
-            return []
-        limit = max(1, min(int(limit), 100))
-        with self._connect() as con:
-            sql = (
-                "SELECT f.lang AS lang, f.book_id AS book_id, f.title AS title, f.author AS author, "
-                "f.fann AS fann, f.maslak AS maslak, f.century AS century, "
-                "snippet(f.library_fts, 7, '⟦', '⟧', '…', 16) AS snippet "
-                "FROM library_fts f WHERE library_fts MATCH ?"
-            )
-            params: List[Any] = [fq]
-            if lang:
-                sql += " AND f.lang = ?"
-                params.append(lang)
-            sql += " ORDER BY bm25(library_fts), f.title LIMIT ?"
-            params.append(limit)
-            rows = con.execute(sql, params).fetchall()
-        return [dict(row) for row in rows]

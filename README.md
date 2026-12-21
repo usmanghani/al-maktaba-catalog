@@ -15,8 +15,13 @@ publisher/library sites, etc.); curated author profiles (school of thought, deat
 works, aliases) come from upstream `data/authors.csv`.
 
 On top of the catalog, `ingest_library.py` archives downloadable originals + extracted text to
-S3 under language/category prefixes, indexes them in SQLite FTS5 (`library.sqlite`), and the web
-app exposes a responsive in-browser **reader + inside-book/global full-text search**.
+S3 under language/category prefixes, stores reader metadata/pages in `library.sqlite`, and
+indexes page text in an external **Meilisearch** service (`maktaba_pages`). The web app exposes
+a responsive in-browser **reader + inside-book/global full-text search**. Scanned/image-only
+books are handled by a dedicated **VLM OCR page-image worker** (`ocr_worker.py` +
+`maktaba/page_parser.py`) that rasterizes pages, stores page JPEGs in S3, transcribes them with
+an OpenRouter/compatible vision model, and indexes the OCR pages. Local SQLite FTS for library
+content was removed (DB shrank ~933 MB → ~452 MB after migration).
 Library status: seeded with a **15-book pilot**, then a detached bounded queue swarm
 (`maktaba-queue-producer` + `maktaba-queue-worker@1..8`) continuously ingests more books in the
 background (check `/data/maktaba/queue-stats.json` or `http://127.0.0.1:8091/stats`).
@@ -50,8 +55,9 @@ python3 ingest_library.py --book-ids "fatwa-ala-hazrat-hindi,PavitrQuranHindi"
 python3 mcp/server.py --db catalog.sqlite
 ```
 
-Requires **Python 3.9+** (standard library only; FTS5 enabled in SQLite) + `aws` CLI and
-`poppler-utils` (`pdftotext`) for ingestion. No pip installs.
+Requires **Python 3.9+** (standard library only) + `aws` CLI, `poppler-utils`
+(`pdftotext`/`pdftoppm`), Meilisearch 1.10.x, and (for VLM OCR) an OpenRouter key at
+`/data/maktaba/secrets/openrouter.key` (or `OPENROUTER_API_KEY`). No pip installs required.
 
 ## Layout
 
@@ -59,7 +65,11 @@ Requires **Python 3.9+** (standard library only; FTS5 enabled in SQLite) + `aws`
 |---|---|
 | `build_catalog.py` | Downloads/reads upstream `meta.json`, `books-<lang>.json`, `sections-<lang>.json`, `authors.csv`; builds SQLite DB + FTS5 index atomically |
 | `maktaba/catalog.py` | Read-only query layer: search, filters, pagination, book detail/copies + author profiles, stats, authors |
-| `maktaba/library.py` | Read-only reader layer over `library.sqlite`: ingested books, paged text, in-book search, cross-book FTS5 search |
+| `maktaba/library.py` | Read-only reader layer over `library.sqlite`: ingested books, paged text, page-image metadata |
+| `maktaba/search.py` | External search client (Meilisearch HTTP API): index setup, page indexing, cross-book/inside-book search, backfill CLI |
+| `maktaba/page_parser.py` | Standalone VLM page-image parser program (OpenRouter / OpenAI-compatible endpoint; PDF rasterization + transcription CLI/API) |
+| `ocr_worker.py` | Dedicated detached `task_type=ocr` worker: PDF → page JPEGs in S3 → VLM transcription → library/search index |
+| `enqueue_ocr.py` | CLI to enqueue OCR tasks from skipped scanned books or explicit `lang:book_id` |
 | `ingest_library.py` | Resumable batch ingester: downloads PDFs (direct URL or archive.org metadata), extracts text (`pdftotext` / archive `_djvu.txt`), normalizes/gates text quality, uploads originals + text + metadata to S3, indexes `library.sqlite` |
 | `app/server.py` | HTTP API + static UI server (`ThreadingHTTPServer`), reader and full-text endpoints |
 | `app/static/` | Vanilla JS/CSS/HTML UI (RTL aware, dark mode, clickable authors, responsive reader with page nav, font controls, in-book search, global full-text search) |
@@ -105,9 +115,20 @@ library/index/categories.json  # counts by language/category
 ```
 
 Local index: `/data/maktaba/library.sqlite` (not required to be uploaded; rebuildable from S3
-manifest/objects). Tables: `library` (metadata + S3 keys + sha256 + page/text stats),
-`library_pages` (page text), `library_fts` (FTS5 over title/author/body with
-`unicode61 remove_diacritics 2`).
+manifest/objects). Tables: `library` (metadata + S3 keys + sha256 + page/text stats) and
+`library_pages` (page text). Local SQLite FTS was removed; full-text search lives in
+Meilisearch (`maktaba_pages`, one doc per page).
+- Page images for VLM OCR books: `library/<lang>/<fann>/<slug>/pages/page-0001.jpg`
+  (served by `/api/page-image` and rendered above OCR text in the reader).
+- Search commands:
+  ```sh
+  python3 -m maktaba.search setup          # create index + settings
+  python3 -m maktaba.search reindex        # backfill all pages from library.sqlite
+  python3 -m maktaba.search query "prayer" --lang en
+  python3 -m maktaba.page_parser check-config
+  python3 -m maktaba.page_parser parse-pdf book.pdf --pages-dir /tmp/pages --max-pages 5
+  python3 enqueue_ocr.py --book-id ar:<book_id>
+  ```
 
 Text extraction rules:
 - direct PDFs: `pdftotext -enc UTF-8`; `kitabosunnat` RTL font streams are reversed back to
@@ -116,9 +137,13 @@ Text extraction rules:
   the PDF text layer is missing or fails script-quality checks (e.g. legacy Hindi fonts).
 - quality gates skip watermark-only/repetitive PDFs, sparse text layers (<180 chars/page), and
   non-Devanagari Hindi gibberish; skipped records are not uploaded.
+- scanned/image-only books: `ocr_worker.py` rasterizes PDF pages (`pdftoppm`, 150 DPI/1400px),
+  uploads page JPEGs to `library/.../pages/page-NNNN.jpg`, transcribes pages via
+  `maktaba/page_parser.py` (VLM on OpenRouter or OpenAI-compatible DeepSeek-OCR endpoint),
+  stores `content_source='vlm_ocr'` and indexes the OCR text in Meilisearch.
 - pilot currently prefers proven text sources: `dawateislami` (Arabic), `alahazratnetwork`
-  (English), archive.org OCR (Urdu/Hindi); image-only Urdu/Hindi scans require OCR before they
-  become readable text; a future OCR worker can archive originals without requiring a text layer.
+  (English), archive.org OCR (Urdu/Hindi); image-only/legacy-font scans are routed to the
+  dedicated VLM OCR worker (queued; activates when OpenRouter key is configured).
 - resumable: existing `(lang, book_id)` rows are skipped; `--replace` re-ingests.
 - continuous full-catalog sweep is handled by the detached bounded queue services below
   (high-water 64 queued+leased, max 60 enqueues/min, 2 active tasks per source, 8 consumers).
@@ -137,6 +162,15 @@ components run as enabled systemd services (`deploy/`):
 - `maktaba-queue-worker@1..8.service` — 8 detached consumer workers; atomic leases
   (300s) + 30s heartbeats, per-source concurrency cap 2, retry with exponential backoff (max 2
   attempts), state snapshots in `/data/maktaba/queue-workers/worker-N.json`.
+- `meilisearch.service` — external full-text search on `127.0.0.1:7700` (1.10.3, local disk
+  `/data/meilisearch`);
+  `maktaba-search-reindex.service` — detached Meilisearch backfill for existing library pages.
+- `maktaba-ocr-worker@1..2.service` — dedicated VLM OCR/page-image workers; they wait for
+  OpenRouter config instead of burning tasks until `/data/maktaba/secrets/openrouter.key` exists.
+  Default model `qwen/qwen3-vl-30b-a3b-instruct` (open-weights multilingual VLM on OpenRouter);
+  switch with `MAKTABA_OCR_MODEL=deepseek/deepseek-v4.1-flash-1214` or an OpenAI-compatible
+  self-hosted DeepSeek-OCR endpoint (`MAKTABA_OCR_BACKEND=openai-compatible`,
+  `MAKTABA_OCR_BASE_URL=http://host:8000/v1`).
 - `maktaba-queue-monitor.service` — metrics HTTP server on `127.0.0.1:8091`:
   - `GET /stats` JSON: queue depth, leases, latencies (p50/p95 end-to-end, wait, run), throughput
     (1m/5m/15m/1h), per-source/per-language counts, worker heartbeats, recent errors
@@ -186,7 +220,8 @@ combinations until dedicated OCR/source workers are added.
 | `GET /api/library?lang=ur&limit=` | `lang`, `limit` | Ingested/readable books from `library.sqlite` (metadata, S3 keys, page/text stats) |
 | `GET /api/reader?lang=ur&id=<book_id>&page=1` | `lang`, `id`, `page` | One reader page + book metadata, `page_count`, `has_prev`/`has_next` |
 | `GET /api/reader/search?lang=ur&id=<book_id>&q=` | `lang`, `id`, `q` | In-book search returning matching pages + snippets |
-| `GET /api/library/search?q=&lang=&limit=` | `q`, `lang`, `limit` | Cross-book full-text search over extracted content (FTS5 snippets with `⟦...⟧` highlight markers) |
+| `GET /api/library/search?q=&lang=&limit=` | `q`, `lang`, `limit` | Cross-book full-text search via Meilisearch (snippets with `⟦...⟧` markers) |
+| `GET /api/page-image?lang=&id=&page=` | `lang`, `id`, `page` | Serves stored OCR page JPEG (VLM-OCR books only; private originals stay in S3) |
 
 Each book includes `uid`, `lang`, `book_id`, `title`, `author`, `fann`, `maslak`, `century`,
 `work_key`, `downloads`, `year`, `source`, `alt_title`, `source_label`, `channel_title`, `size`,
@@ -234,7 +269,7 @@ Tests build small fixture catalog + library databases (including Urdu/Arabic sea
 optional fields, filters, pagination, validation, curated authors/variants, source URLs, paged
 reader/in-book search/full-text search) and exercise the query layers, HTTP API over a real
 socket, queue leases/retry/throttling/stats, text quality gates, and the MCP server over stdio.
-Current suite: 25 tests.
+Current suite: 29 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`).
 
 ## Data source & attribution
 

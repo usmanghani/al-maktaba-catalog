@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from maktaba.catalog import Catalog  # noqa: E402
 from maktaba.library import Library  # noqa: E402
+from maktaba.search import get_search_client  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -50,6 +51,10 @@ class CatalogHandler(BaseHTTPRequestHandler):
     def library(self) -> Library:
         return self.server.library  # type: ignore[attr-defined]
 
+    @property
+    def search(self):
+        return self.server.search  # type: ignore[attr-defined]
+
     def log_message(self, fmt: str, *args: Any) -> None:
         if getattr(self.server, "quiet", False):  # type: ignore[attr-defined]
             return
@@ -63,7 +68,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         # Full-text reader/search payloads are for interactive reading, not bulk indexing.
         # Public catalog metadata/SSR pages remain indexable; see /robots.txt and /llms.txt.
-        if self.path.startswith("/api/reader") or self.path.startswith("/api/library/search"):
+        if (self.path.startswith("/api/reader") or self.path.startswith("/api/library/search")
+                or self.path.startswith("/api/page-image")):
             self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
         if extra:
             for key, value in extra.items():
@@ -204,7 +210,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 limit = int(self._param(query, "limit", "20") or "20")
             except ValueError:
                 raise ValueError("limit must be an integer")
-            results = self.library.search(q, lang=lang, limit=limit)
+            results = self.search.search_books(q, lang=lang, limit=limit)
             self._json({"query": q, "total": len(results), "results": results})
             return
         if path == "/api/reader":
@@ -222,6 +228,31 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 return
             self._json(data)
             return
+        if path == "/api/page-image":
+            lang = self._param(query, "lang", "ur") or "ur"
+            book_id = self._param(query, "id")
+            if not book_id:
+                raise ValueError("missing required parameter: id")
+            try:
+                page = int(self._param(query, "page", "1") or "1")
+            except ValueError:
+                raise ValueError("page must be an integer")
+            data = self.library.get_page(lang, book_id, page)
+            if data is None:
+                self._error(404, "book is not available for online reading")
+                return
+            image_key = data.get("image_key")
+            if not image_key:
+                self._error(404, "page image not available for this book")
+                return
+            agentfs_root = Path(os.environ.get("MAKTABA_AGENTFS_ROOT", "/data/agentfs")).resolve()
+            image_path = (agentfs_root / image_key).resolve()
+            if agentfs_root not in image_path.parents or not image_path.is_file():
+                self._error(404, "page image not found")
+                return
+            body = image_path.read_bytes()
+            self._send(200, body, "image/jpeg", extra={"X-Robots-Tag": "noindex, nofollow, noarchive"})
+            return
         if path == "/api/reader/search":
             lang = self._param(query, "lang", "ur") or "ur"
             book_id = self._param(query, "id")
@@ -232,7 +263,9 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 limit = int(self._param(query, "limit", "50") or "50")
             except ValueError:
                 raise ValueError("limit must be an integer")
-            data = self.library.search_in_book(lang, book_id, q, limit=limit)
+            if not q.strip():
+                raise ValueError("missing required parameter: q")
+            data = self.search.search_book(lang, book_id, q, limit=limit)
             if data.get("total") == 0 and self.library.get_book(lang, book_id) is None:
                 self._error(404, "book is not available for online reading")
                 return
@@ -315,12 +348,15 @@ def create_server(
     port: int = 8080,
     quiet: bool = False,
     library_db: Optional[str] = None,
+    search_client: Optional[Any] = None,
 ) -> ThreadingHTTPServer:
     catalog = Catalog(db_path)
     lib_path = library_db if library_db is not None else os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite")
+    search = search_client if search_client is not None else get_search_client()
     server = ThreadingHTTPServer((host, port), CatalogHandler)
     server.catalog = catalog  # type: ignore[attr-defined]
     server.library = Library(lib_path)  # type: ignore[attr-defined]
+    server.search = search  # type: ignore[attr-defined]
     server.quiet = quiet  # type: ignore[attr-defined]
     return server
 

@@ -457,7 +457,18 @@
     els.readerAuthor.textContent = data.book.author || "";
     els.readerAuthor.dir = "auto";
     els.readerContent.dir = (r.lang === "ur" || r.lang === "ar") ? "rtl" : "ltr";
-    els.readerContent.textContent = data.text || "";
+    els.readerContent.replaceChildren();
+    if (data.image_available) {
+      const img = el("img", {
+        class: "reader-page-image",
+        src: "/api/page-image?lang=" + encodeURIComponent(r.lang)
+          + "&id=" + encodeURIComponent(r.bookId) + "&page=" + encodeURIComponent(data.page),
+        alt: "Scanned page " + data.page,
+        loading: "lazy"
+      });
+      els.readerContent.appendChild(img);
+    }
+    els.readerContent.appendChild(el("div", { class: "reader-page-text", text: data.text || "" }));
     els.readerPageInfo.textContent = "Page " + data.page.toLocaleString() + " of " + data.page_count.toLocaleString();
     els.readerPageBottom.textContent = "Page " + data.page.toLocaleString() + " / " + data.page_count.toLocaleString();
     els.readerPrev.disabled = !data.has_prev;

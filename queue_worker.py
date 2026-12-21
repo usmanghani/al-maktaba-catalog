@@ -163,6 +163,7 @@ def main(argv: Optional[list] = None) -> int:
                 task = claim_task(
                     qcon, WORKER_ID, args.lease_seconds, args.max_per_source,
                     source_limits={"archive": args.max_per_source_archive},
+                    allowed_types=["book", "discover"],
                 )
             except sqlite3.OperationalError as exc:
                 log(f"CLAIM busy/error: {exc}")

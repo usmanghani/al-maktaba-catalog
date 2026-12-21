@@ -107,6 +107,58 @@ Planned additions documented in `sources.json` and probed by discovery tasks: Ma
 5. **Permissions**: role lacks `DeleteObjectVersion`; cleaned orphan objects via delete markers (noncurrent versions expire after 30 days).
 6. **Public access**: move to SSR metadata landing pages + signed reader tokens + WAF/Cloudflare bot management; current `/robots.txt`, `/llms.txt`, noindex headers are only a baseline. Do not expose raw S3 keys or bulk text endpoints.
 
+## Search + OCR migration (2026-12-21 06:50 UTC)
+
+**Search moved off SQLite:**
+- Dropped `library_fts` from `/data/maktaba/library.sqlite`; `VACUUM` reduced it from
+  **933 MB → 452 MB** (FTS duplication removed; ~644 books / 117k pages preserved).
+- Deployed `meilisearch.service` v1.10.3 on `127.0.0.1:7700` (`/data/meilisearch`,
+  `/data/maktaba/secrets/meili.env`); index `maktaba_pages` = one document per page
+  (`id=sha1(lang\0book_id\0page)`, fields lang/book_id/title/author/fann/maslak/century/source/
+  content_source/page/text; searchable title/author/text; filterable lang/book_id/source/fann/
+  maslak/content_source).
+- `maktaba/search.py` is the only search client used by `/api/library/search` and
+  `/api/reader/search`; ingestion and OCR workers enqueue page indexing into Meilisearch
+  (non-blocking `wait=False`); `maktaba-search-reindex.service` backfills existing books.
+- Catalog metadata search (`books_fts` in catalog.sqlite, 110k records) remains SQLite; library
+  full-text search is external.
+
+**OCR page-image worker (VLM, no Tesseract):**
+- `maktaba/page_parser.py`: standalone program/CLI (no per-page omp process). Rasterizes PDFs
+  with `pdftoppm` and sends page JPEGs directly to an OpenAI-compatible chat endpoint.
+  - Default backend/model: OpenRouter `qwen/qwen3-vl-30b-a3b-instruct` (open-weights
+    multilingual OCR/layout VLM; best OpenRouter-available fit for Arabic/Urdu/Hindi scans).
+  - Alternatives: `deepseek/deepseek-v4.1-flash-1214` (DeepSeek vision on OpenRouter);
+    DeepSeek-OCR/DeepSeek-OCR-2 via self-hosted vLLM (`openai-compatible` backend) or DeepSeek
+    OCR API; specialized Arabic open models (Nuqta, Falcon-OCR-Arabic); dots.ocr. Dedicated
+    DeepSeek-OCR/PaddleOCR-VL are not currently listed on OpenRouter (480-model catalog checked).
+  - Key: `/data/maktaba/secrets/openrouter.key` or `OPENROUTER_API_KEY`. Workers wait in
+    `waiting_config` and do not claim/consume OCR tasks until key is present.
+- `ocr_worker.py`: dedicated queue consumer (`task_type=ocr`), 2 systemd workers
+  (`maktaba-ocr-worker@1..2`), claims only OCR tasks, downloads/resolves PDF, rasterizes to
+  page JPEGs, uploads page images via `aws s3 sync` to
+  `library/<lang>/<fann>/<slug>/pages/page-NNNN.jpg`, uploads `book.pdf`/`content.txt`/
+  `metadata.json`, updates `library`/`library_pages` with `content_source='vlm_ocr'`, indexes
+  pages into Meilisearch. `/api/reader` returns `image_available`/`image_key`;
+  `/api/page-image` streams page JPEGs from the private S3 mount; reader renders page image
+  above OCR text, responsive on mobile.
+- OCR tasks currently queued: 4 (`ar` 3: `dawateislami:aalam-ul-ahlam...`,
+  `dawateislami:aansoon-ka-darya`, `dawateislami:aaqa-ka-mahina`; `ur` 1: gdrive book), all
+  `queued` while OCR workers wait for OpenRouter key.
+- Tests: 29 pass (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`) including
+  Meilisearch request shape, document filters/snippets, VLM request shape and missing-key handling.
+
+**Meilisearch vs Turbopuffer / alternatives:** Turbopuffer is S3-native serverless full-text +
+vector search: billed on indexed storage ($0.33/GB-month), unindexed ($0.165/GB-month), writes,
+queried/returned data, with Launch minimum $16/month, Scale $256/month, Enterprise ≥$4,096/month
+(2026 pricing). For this library (~130 MB text/117k pages) storage is negligible; the monthly
+floor dominates at low scale. Meilisearch self-hosted is free MIT on existing EC2 (active now);
+Turbopuffer is attractive when going serverless/multi-region without running a cluster; S3-native
+open-source alternatives include Quickwit/Tantivy; managed AWS alternative is OpenSearch
+Serverless (pay per OCU); Typesense/Meilisearch Cloud for managed full-text; Postgres pg_search/
+Aurora for SQL-centric deployments. A search-client interface keeps Turbopuffer/OpenSearch
+swappable.
+
 ## Durable-workflow simplification
 
 See `docs/DURABLE_WORKFLOWS.md`: reduce the design to **Workflow + Artifacts + Index**; Temporal Cloud + Fargate workers (or DBOS + RDS Postgres/Fargate) owns leases, retries, timeouts, signals, heartbeats, and visibility; S3 remains canonical artifact storage; search moves to OpenSearch/Meilisearch/Postgres; reader remains a thin API/UI.

@@ -73,10 +73,6 @@ CREATE TABLE IF NOT EXISTS library_pages (
     text TEXT NOT NULL,
     PRIMARY KEY (lang, book_id, page_no)
 );
-CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
-    lang UNINDEXED, book_id UNINDEXED, title, author, fann UNINDEXED, maslak UNINDEXED,
-    century UNINDEXED, body, tokenize = 'unicode61 remove_diacritics 2'
-);
 """
 
 
@@ -287,6 +283,8 @@ def ingest_one(
     lang = cand["lang"]
     book_id = cand["book_id"]
     if not replace and (lang, book_id) in existing_keys(con):
+        from maktaba.search import reindex_book_from_con
+        reindex_book_from_con(con, lang, book_id, wait=False)
         return "exists"
 
     tmpdir = Path(tempfile.mkdtemp(prefix="book-", dir=str(work_dir)))
@@ -388,7 +386,6 @@ def ingest_one(
         # Update local library index (delete old rows first if replacing)
         con.execute("DELETE FROM library WHERE lang = ? AND book_id = ?", (lang, book_id))
         con.execute("DELETE FROM library_pages WHERE lang = ? AND book_id = ?", (lang, book_id))
-        con.execute("DELETE FROM library_fts WHERE lang = ? AND book_id = ?", (lang, book_id))
         con.execute(
             "INSERT INTO library (lang, book_id, title, author, fann, maslak, century, s3_prefix, "
             "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
@@ -405,13 +402,9 @@ def ingest_one(
             "INSERT INTO library_pages (lang, book_id, page_no, text) VALUES (?, ?, ?, ?)",
             [(lang, book_id, i + 1, page) for i, page in enumerate(pages)],
         )
-        con.execute(
-            "INSERT INTO library_fts (lang, book_id, title, author, fann, maslak, century, body) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
-             cand.get("maslak", ""), cand.get("century"), "\n".join(pages)),
-        )
         con.commit()
+        from maktaba.search import reindex_book_from_con
+        reindex_book_from_con(con, lang, book_id, wait=False)
         return f"ingested:{page_count}p,{len(text)}c,{pdf_size}b,{text_source}"
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

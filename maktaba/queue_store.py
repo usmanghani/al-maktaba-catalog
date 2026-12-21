@@ -138,6 +138,7 @@ def claim_task(
     max_per_source: int = 2,
     now: Optional[float] = None,
     source_limits: Optional[Dict[str, int]] = None,
+    allowed_types: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Atomically lease one queued task, respecting per-source concurrency."""
     now = time.time() if now is None else now
@@ -156,16 +157,23 @@ def claim_task(
         else:
             limit_expr = "?"
             limit_params = [int(max_per_source)]
+        type_sql = ""
+        type_params: List[Any] = []
+        if allowed_types:
+            ph = ",".join("?" for _ in allowed_types)
+            type_sql = f" AND COALESCE(q.task_type,'book') IN ({ph})"
+            type_params = list(allowed_types)
         row = con.execute(
             "SELECT q.id, q.lang, q.book_id, q.source, q.fann, q.priority, q.task_type, q.payload, "
             "q.attempts, q.max_attempts "
             "FROM tasks q "
             "WHERE q.status='queued' AND (q.available_at IS NULL OR q.available_at <= ?) "
+            f"{type_sql} "
             "AND (SELECT COUNT(*) FROM tasks a WHERE a.status='leased' "
             "     AND a.lease_until > ? AND COALESCE(a.source,'') = COALESCE(q.source,'')) "
             f"< ({limit_expr}) "
             "ORDER BY q.priority DESC, q.id ASC LIMIT 1",
-            (now, now, *limit_params),
+            (now, *type_params, now, *limit_params),
         ).fetchone()
         if row is None:
             con.commit()

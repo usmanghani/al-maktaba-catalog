@@ -409,6 +409,16 @@ mark { background: #ffe08a; color: #1d2a22; border-radius: 2px; padding: 0 .08em
   padding: .4rem 0 2rem;
 }
 body[dir="rtl"] .reader-content { font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Amiri", serif; line-height: 2.15; }
+.reader-page-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+}
+.reader-page-text { white-space: pre-wrap; }
 .reader-foot {
   display: flex;
   justify-content: space-between;

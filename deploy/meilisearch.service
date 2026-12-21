@@ -1,0 +1,23 @@
+[Unit]
+Description=Meilisearch full-text search for Al-Maktaba library
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/meilisearch
+EnvironmentFile=/data/maktaba/secrets/meili.env
+ExecStart=/data/tools/meilisearch/meilisearch --http-addr 127.0.0.1:7700 --db-path /data/meilisearch/data.ms --dump-dir /data/meilisearch/dumps --snapshot-dir /data/meilisearch/snapshots --env production --no-analytics
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+MemoryHigh=1G
+MemoryMax=2G
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
