@@ -224,20 +224,30 @@ def _book_docs(con: sqlite3.Connection, lang: str, book_id: str) -> Tuple[int, L
         "SELECT page_no, text FROM library_pages WHERE lang = ? AND book_id = ? ORDER BY page_no",
         (lang, book_id),
     ).fetchall()
+    # Callers may pass a connection with either sqlite3.Row or tuple rows.
+    # The SELECT order is fixed: lang, book_id, title, author, fann, maslak, century, source, content_source.
+    title = row[2] or ""
+    author = row[3] or ""
+    fann = row[4] or ""
+    maslak = row[5] or ""
+    century = row[6]
+    source = row[7] or ""
+    content_source = row[8] or ""
     docs: List[Dict[str, Any]] = []
-    for page_no, text in pages:
+    for page_row in pages:
+        page_no, text = page_row[0], page_row[1]
         doc_id = hashlib.sha1(f"{lang}\0{book_id}\0{page_no}".encode("utf-8")).hexdigest()
         docs.append({
             "id": doc_id,
             "lang": lang,
             "book_id": book_id,
-            "title": row["title"] or "",
-            "author": row["author"] or "",
-            "fann": row["fann"] or "",
-            "maslak": row["maslak"] or "",
-            "century": row["century"],
-            "source": row["source"] or "",
-            "content_source": row["content_source"] or "",
+            "title": title,
+            "author": author,
+            "fann": fann,
+            "maslak": maslak,
+            "century": century,
+            "source": source,
+            "content_source": content_source,
             "page": page_no,
             "text": text or "",
         })
