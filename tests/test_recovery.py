@@ -196,7 +196,7 @@ class RecoveryEnqueuerTests(unittest.TestCase):
                 "SELECT * FROM tasks WHERE task_type='archive_file' ORDER BY book_id"
             ).fetchall()
             self.assertEqual(len(archive_files), 2)
-            self.assertTrue(all(t["source"] == "archive" for t in archive_files))
+            self.assertTrue(all(t["source"] == "archivefile" for t in archive_files))
             for t in archive_files:
                 payload = json.loads(t["payload"])
                 self.assertIn("candidate", payload)

@@ -555,7 +555,7 @@ def _enqueue_pending_archive_files(
         task_candidate = {
             "lang": lang,
             "book_id": synthetic_bid,
-            "source": "archive",
+            "source": "archivefile",
             "fann": candidate_payload["fann"],
             "priority": int(orig.get("priority") or 1200),
             "task_type": "archive_file",
