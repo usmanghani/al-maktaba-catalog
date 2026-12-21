@@ -1,17 +1,19 @@
 [Unit]
-Description=Al-Maktaba bounded skipped-task recovery enqueuer
+Description=Al-Maktaba continuous skipped-task recovery producer
 After=network-online.target meilisearch.service
 Wants=network-online.target
 
 [Service]
-Type=oneshot
+Type=simple
 User=ec2-user
 Group=ec2-user
 WorkingDirectory=/data/work/al-maktaba-catalog
 Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/home/ec2-user
-ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/recover_skipped.py --all --ocr-limit 2 --ocr-chunk-pages 25 --too-large-limit 20 --too-large-max-mb 200 --drive-limit 20 --drive-max-mb 200 --archive-metadata-limit 25 --archive-file-limit 100 --archive-max-mb 200 --max-queue-depth 400
-TimeoutStartSec=900
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/recover_skipped.py --watch --interval 15 --all --ocr-limit 4 --ocr-chunk-pages 25 --ocr-queue-target 8 --too-large-limit 20 --too-large-max-mb 200 --drive-limit 20 --drive-max-mb 200 --archive-metadata-limit 10 --archive-file-limit 100 --archive-max-mb 200 --max-queue-depth 400
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
 Nice=5
 Slice=maktaba-ingest.slice
 MemoryHigh=256M
@@ -19,3 +21,6 @@ MemoryMax=512M
 NoNewPrivileges=true
 StandardOutput=journal
 StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

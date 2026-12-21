@@ -6,9 +6,9 @@ https://github.com/abuameerkhusraw/al-maktaba-al-basiqa
 https://abuameerkhusraw.github.io/al-maktaba-al-basiqa/data/
 
 Usage:
-  python3 build_catalog.py --out catalog.sqlite            # downloads into .cache/site-data
+  python3 build_catalog.py --out catalog.sqlite            # uses local site/data from vendored harvest
   python3 build_catalog.py --data-dir site/data --out catalog.sqlite
-  python3 build_catalog.py --refresh --out catalog.sqlite
+  python3 build_catalog.py --download-upstream --out catalog.sqlite  # bootstrap full upstream JSON
 """
 
 from __future__ import annotations
@@ -370,28 +370,45 @@ def build_catalog(
 
 
 def main(argv: Optional[Iterable[str]] = None) -> int:
+    repo_root = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "--data-dir",
-        default=str(Path(__file__).resolve().parent / ".cache" / "site-data"),
-        help="directory holding meta.json, books-<lang>.json, sections-<lang>.json",
+        default=str(repo_root / "site" / "data"),
+        help="directory holding meta.json, books-<lang>.json, sections-<lang>.json from the vendored daily harvest",
     )
     parser.add_argument("--out", default="catalog.sqlite", help="output SQLite path (default: catalog.sqlite)")
-    parser.add_argument("--base-url", default=BASE_URL, help="upstream data base URL")
-    parser.add_argument("--authors-csv", default=None, help="path to upstream data/authors.csv (default: data-dir/authors.csv)")
-    parser.add_argument("--authors-url", default=AUTHORS_URL, help="upstream authors.csv URL")
-    parser.add_argument("--refresh", action="store_true", help="re-download upstream data even if present")
+    parser.add_argument("--base-url", default=BASE_URL, help="upstream data base URL (only for --download-upstream)")
+    parser.add_argument("--authors-csv", default=None, help="path to data/authors.csv (default: site/data/authors.csv, then data/authors.csv)")
+    parser.add_argument("--authors-url", default=AUTHORS_URL, help="upstream authors.csv URL (only for --download-upstream)")
+    parser.add_argument(
+        "--download-upstream", "--refresh", dest="download_upstream", action="store_true",
+        help="bootstrap from the published upstream JSON index (explicit full-index download only)",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     data_dir = Path(args.data_dir)
-    authors_csv = Path(args.authors_csv) if args.authors_csv else None
-    ensure_data(
-        data_dir,
-        args.base_url,
-        refresh=args.refresh,
-        fetch_authors=authors_csv is None,
-        authors_url=args.authors_url,
-    )
+    authors_csv: Optional[Path] = Path(args.authors_csv) if args.authors_csv else None
+    if authors_csv is None:
+        for candidate in (data_dir / "authors.csv", repo_root / "data" / "authors.csv"):
+            if candidate.is_file():
+                authors_csv = candidate
+                break
+    if args.download_upstream:
+        ensure_data(
+            data_dir,
+            args.base_url,
+            refresh=True,
+            fetch_authors=authors_csv is None or not (data_dir / "authors.csv").is_file(),
+            authors_url=args.authors_url,
+        )
+        if authors_csv is None and (data_dir / "authors.csv").is_file():
+            authors_csv = data_dir / "authors.csv"
+    elif not (data_dir / "meta.json").is_file():
+        raise SystemExit(
+            f"missing {data_dir / 'meta.json'}; run harvest/harvest.py or refresh_index.py "
+            "(or pass --download-upstream to bootstrap the published upstream index)"
+        )
     summary = build_catalog(data_dir, Path(args.out), authors_csv=authors_csv)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     return 0

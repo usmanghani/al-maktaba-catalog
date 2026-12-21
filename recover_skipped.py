@@ -20,6 +20,7 @@ import argparse
 import hashlib
 import json
 import re
+import signal
 import sqlite3
 import time
 from pathlib import Path
@@ -601,6 +602,9 @@ def recover_archive(
         "archive_files_enqueued": 0, "dead": 0, "already_in_library": 0, "missing_catalog": 0,
         "metadata_errors": 0,
     }
+    if max_queue_depth is not None and queue_pending(qcon) >= max_queue_depth:
+        stats["throttled"] = 1
+        return stats
     # First drain any previously planned multi-file candidates.
     flushed = _enqueue_pending_archive_files(
         qcon, cat_con, file_limit, max_mb=effective_mb,
@@ -742,6 +746,74 @@ def build_report(qcon: sqlite3.Connection) -> Dict[str, Any]:
     }
 
 
+WATCH_STOP = False
+
+
+def _on_watch_signal(signum, _frame) -> None:
+    global WATCH_STOP
+    WATCH_STOP = True
+    log(f"signal {signum}; stopping recovery producer after current cycle")
+
+
+def ocr_pending_count(qcon: sqlite3.Connection) -> int:
+    row = qcon.execute(
+        "SELECT COUNT(*) FROM tasks WHERE task_type='ocr' AND status IN ('queued','leased')"
+    ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def run_recovery_cycle(
+    qcon: sqlite3.Connection,
+    cat_con: sqlite3.Connection,
+    lib_con: sqlite3.Connection,
+    args: argparse.Namespace,
+    run_all: bool,
+) -> Dict[str, Any]:
+    summary: Dict[str, Any] = {
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "queue_pending_before": queue_pending(qcon),
+        "ocr_pending_before": ocr_pending_count(qcon),
+        "dry_run": args.dry_run,
+        "groups": {},
+    }
+    if run_all or args.exists:
+        summary["groups"]["exists"] = recover_exists(qcon, dry_run=args.dry_run)
+    if run_all or args.ocr:
+        ocr_limit = args.ocr_limit
+        current_ocr = ocr_pending_count(qcon)
+        if args.ocr_queue_target and args.ocr_queue_target > 0:
+            ocr_limit = max(0, min(ocr_limit, int(args.ocr_queue_target) - current_ocr))
+        if ocr_limit > 0:
+            summary["groups"]["ocr"] = recover_ocr(
+                qcon, cat_con, lib_con, limit=ocr_limit,
+                chunk_pages=args.ocr_chunk_pages, max_queue_depth=args.max_queue_depth,
+                dry_run=args.dry_run,
+            )
+        else:
+            summary["groups"]["ocr"] = {"enqueued": 0, "ocr_queue_target_reached": current_ocr}
+    if run_all or args.too_large:
+        summary["groups"]["too_large"] = recover_too_large(
+            qcon, cat_con, lib_con, limit=args.too_large_limit,
+            max_mb=args.too_large_max_mb, max_queue_depth=args.max_queue_depth,
+            dry_run=args.dry_run,
+        )
+    if run_all or args.drive:
+        summary["groups"]["drive"] = recover_drive(
+            qcon, cat_con, lib_con, limit=args.drive_limit,
+            max_mb=args.drive_max_mb, max_queue_depth=args.max_queue_depth,
+            dry_run=args.dry_run,
+        )
+    if run_all or args.archive:
+        summary["groups"]["archive_multi"] = recover_archive(
+            qcon, cat_con, lib_con, metadata_limit=args.archive_metadata_limit,
+            file_limit=args.archive_file_limit, max_mb=args.archive_max_mb,
+            max_queue_depth=args.max_queue_depth, dry_run=args.dry_run,
+        )
+    summary["queue_pending_after"] = queue_pending(qcon)
+    summary["ocr_pending_after"] = ocr_pending_count(qcon)
+    return summary
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--queue-db", default=DEFAULT_QUEUE_DB)
@@ -755,6 +827,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--archive", action="store_true")
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--watch", action="store_true", help="run continuously as a recovery producer daemon")
+    parser.add_argument("--interval", type=float, default=15.0, help="watch cycle interval seconds")
+    parser.add_argument("--ocr-queue-target", type=int, default=0,
+                        help="keep at most this many queued/leased OCR tasks (0 = use --ocr-limit)")
     parser.add_argument("--ocr-limit", type=int, default=20)
     parser.add_argument("--ocr-chunk-pages", type=int, default=25)
     parser.add_argument("--too-large-limit", type=int, default=50)
@@ -789,40 +865,42 @@ def main(argv: Optional[List[str]] = None) -> int:
         lib_con.execute("CREATE TABLE library (lang TEXT, book_id TEXT)")
     lib_con.execute("PRAGMA busy_timeout=30000")
 
-    summary: Dict[str, Any] = {
-        "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "queue_pending_before": queue_pending(qcon),
-        "dry_run": args.dry_run,
-        "groups": {},
-    }
+    if args.watch:
+        signal.signal(signal.SIGTERM, _on_watch_signal)
+        signal.signal(signal.SIGINT, _on_watch_signal)
+        log(
+            f"START recovery producer interval={args.interval}s max_queue={args.max_queue_depth} "
+            f"ocr_target={args.ocr_queue_target} ocr_limit={args.ocr_limit}"
+        )
+        cycle = 0
+        try:
+            while not WATCH_STOP:
+                cycle += 1
+                t0 = time.time()
+                try:
+                    summary = run_recovery_cycle(qcon, cat_con, lib_con, args, run_all)
+                    summary["cycle"] = cycle
+                    summary["seconds"] = round(time.time() - t0, 2)
+                except Exception as exc:
+                    summary = {
+                        "cycle": cycle, "error": f"{type(exc).__name__}: {exc}",
+                        "seconds": round(time.time() - t0, 2),
+                    }
+                print(json.dumps(summary, ensure_ascii=False), flush=True)
+                if WATCH_STOP:
+                    break
+                stop_until = time.time() + max(0.1, float(args.interval))
+                while not WATCH_STOP and time.time() < stop_until:
+                    time.sleep(min(0.5, max(0.0, stop_until - time.time())))
+        finally:
+            cat_con.close()
+            lib_con.close()
+            qcon.close()
+            log(f"STOP cycles={cycle}")
+        return 0
+
     try:
-        if run_all or args.exists:
-            summary["groups"]["exists"] = recover_exists(qcon, dry_run=args.dry_run)
-        if run_all or args.too_large:
-            summary["groups"]["too_large"] = recover_too_large(
-                qcon, cat_con, lib_con, limit=args.too_large_limit,
-                max_mb=args.too_large_max_mb, max_queue_depth=args.max_queue_depth,
-                dry_run=args.dry_run,
-            )
-        if run_all or args.drive:
-            summary["groups"]["drive"] = recover_drive(
-                qcon, cat_con, lib_con, limit=args.drive_limit,
-                max_mb=args.drive_max_mb, max_queue_depth=args.max_queue_depth,
-                dry_run=args.dry_run,
-            )
-        if run_all or args.archive:
-            summary["groups"]["archive_multi"] = recover_archive(
-                qcon, cat_con, lib_con, metadata_limit=args.archive_metadata_limit,
-                file_limit=args.archive_file_limit, max_mb=args.archive_max_mb,
-                max_queue_depth=args.max_queue_depth, dry_run=args.dry_run,
-            )
-        if run_all or args.ocr:
-            summary["groups"]["ocr"] = recover_ocr(
-                qcon, cat_con, lib_con, limit=args.ocr_limit,
-                chunk_pages=args.ocr_chunk_pages, max_queue_depth=args.max_queue_depth,
-                dry_run=args.dry_run,
-            )
-        summary["queue_pending_after"] = queue_pending(qcon)
+        summary = run_recovery_cycle(qcon, cat_con, lib_con, args, run_all)
         print(json.dumps(summary, ensure_ascii=False, indent=1))
     finally:
         cat_con.close()

@@ -11,7 +11,7 @@ WorkingDirectory=/data/work/al-maktaba-catalog
 Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/home/ec2-user
 EnvironmentFile=-/data/maktaba/secrets/ocr.env
-ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/ocr_worker.py --worker-id ocr-%i --page-concurrency 2 --max-pages 0 --page-dpi 150 --page-max-dim 1400 --max-mb 80 --lease-seconds 900
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/ocr_worker.py --worker-id ocr-%i --page-concurrency 2 --max-pages 0 --page-dpi 150 --page-max-dim 1400 --max-mb 80 --lease-seconds 900 --model deepseek/deepseek-v4.1-flash-1017
 Restart=always
 RestartSec=5
 TimeoutStopSec=60

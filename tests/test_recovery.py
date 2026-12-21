@@ -222,6 +222,28 @@ class RecoveryEnqueuerTests(unittest.TestCase):
         finally:
             qcon.close(); cat_con.close(); lib_con.close(); tmp.cleanup()
 
+    def test_recovery_cycle_respects_ocr_queue_target(self):
+        tmp, root, qcon, cat_con, lib_con = make_temp_recovery_env()
+        try:
+            add_book(cat_con, "ar", "book-cycle", downloads=100)
+            original_id = add_task(qcon, "ar", "book-cycle", result="skip:no_text:0")
+            args = argparse.Namespace(
+                dry_run=False, exists=False, ocr=True, ocr_limit=5, ocr_queue_target=1,
+                ocr_chunk_pages=25, too_large=False, too_large_limit=1, too_large_max_mb=150.0,
+                drive=False, drive_limit=1, drive_max_mb=150.0, archive=False,
+                archive_metadata_limit=1, archive_file_limit=1, archive_max_mb=200.0,
+                max_queue_depth=400,
+            )
+            summary = recover_skipped.run_recovery_cycle(qcon, cat_con, lib_con, args, run_all=False)
+            self.assertEqual(summary["groups"]["ocr"]["enqueued"], 1)
+            self.assertEqual(summary["ocr_pending_after"], 1)
+            # Target reached: second cycle does not enqueue another OCR task.
+            summary2 = recover_skipped.run_recovery_cycle(qcon, cat_con, lib_con, args, run_all=False)
+            self.assertEqual(summary2["groups"]["ocr"]["enqueued"], 0)
+            self.assertEqual(qcon.execute("SELECT status FROM tasks WHERE id=?", (original_id,)).fetchone()[0], "skipped")
+        finally:
+            qcon.close(); cat_con.close(); lib_con.close(); tmp.cleanup()
+
     def test_archive_file_title_and_id(self):
         self.assertEqual(recover_skipped.archive_file_title("Tafsir", "Tafsir_Volume_01.pdf"), "Tafsir — Tafsir_Volume_01")
         self.assertEqual(recover_skipped.archive_file_title("Tafsir", "Tafsir.pdf"), "Tafsir")

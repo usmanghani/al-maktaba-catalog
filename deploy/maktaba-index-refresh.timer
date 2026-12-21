@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Al-Maktaba index refresh (vendored upstream harvest logic)
+Requires=maktaba-index-refresh.service
+
+[Timer]
+OnCalendar=*-*-* 02:17:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=maktaba-index-refresh.service
+
+[Install]
+WantedBy=timers.target

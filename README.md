@@ -188,6 +188,12 @@ components run as enabled systemd services (`deploy/`):
 - OCR eval set + benchmark: `eval/ocr_benchmark/` (8 real library pages + refs, manifest with S3
   keys/PDF pages) and `benchmark_ocr.py` (CER/WER, latency, actual OpenRouter usage/cost, Pareto
   frontier + top-two selection; requires OpenRouter key). Run `python3 benchmark_ocr.py`.
+  Results committed in `eval/ocr_benchmark/results/latest.{json,md}`:
+  quality leader **`deepseek/deepseek-v4.1-flash-1017`** (CER 0.1342, $0.0007/page) and runner-up
+  **`deepseek/deepseek-v4.1-flash-1214`** (CER 0.2205); OCR workers now use the winning model.
+- Daily index maintenance: vendored upstream harvester in `harvest/` + `data/`, `refresh_index.py`
+  (validate, shrink guard, atomic catalog rebuild, S3 snapshot), GitHub workflow
+  `.github/workflows/daily-harvest.yml`, and local `maktaba-index-refresh.timer` (02:17 UTC).
 - Architecture: `docs/INFRA_REPORT.md` (launch/ops/data/source/stat report) and
   `docs/DURABLE_WORKFLOWS.md` (simplified Temporal/DBOS-on-AWS design).
 
@@ -284,13 +290,18 @@ Run bounded recovery once:
 python3 recover_skipped.py --all --ocr-limit 20 --archive-metadata-limit 20 --max-queue-depth 400
 python3 recover_skipped.py --report
 ```
-Installed timer: `maktaba-recovery.timer` runs hourly with OCR limit 2/run (<=48 books/day)
-and archive metadata 25/run, keeping production throttled. Reload/install:
+The recovery producer is a continuous background service (`maktaba-recovery.service`,
+`--watch`): every 15s it scans skipped/failed tasks and refills the recovery queue up to
+400 pending, keeping the OCR queue target at 8 queued/leased OCR tasks while throttling
+archive metadata/file resolution and applying provenance links. It is monitored by the
+watchdog. Install/start:
 ```sh
-sudo cp deploy/maktaba-recovery.service deploy/maktaba-recovery.timer /etc/systemd/system/
+sudo cp deploy/maktaba-recovery.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now maktaba-recovery.timer
+sudo systemctl enable --now maktaba-recovery.service
 ```
+Run a one-shot cycle any time with `python3 recover_skipped.py --all`; inspect with
+`python3 recover_skipped.py --report`.
 
 ## Tests
 
@@ -302,7 +313,7 @@ Tests build small fixture catalog + library databases (including Urdu/Arabic sea
 optional fields, filters, pagination, validation, curated authors/variants, source URLs, paged
 reader/in-book search/full-text search) and exercise the query layers, HTTP API over a real
 socket, queue leases/retry/throttling/stats, text quality gates, and the MCP server over stdio.
-Current suite: 41 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`, `tests/test_benchmark.py`, `tests/test_recovery.py`).
+Current suite: 66 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`, `tests/test_benchmark.py`, `tests/test_recovery.py`, `tests/test_harvest.py`, `tests/test_refresh_index.py`).
 
 ## Data source & attribution
 

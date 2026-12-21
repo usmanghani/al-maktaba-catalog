@@ -1,10 +1,12 @@
 # Local/generated artifacts
 .cache/
+site/data/
 catalog.sqlite
 catalog.sqlite.tmp
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+*.refresh.tmp
 __pycache__/
 *.pyc
 .pytest_cache/

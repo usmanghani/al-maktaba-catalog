@@ -1,0 +1,67 @@
+name: Refresh catalog index (daily)
+
+on:
+  schedule:
+    - cron: "17 2 * * *"  # daily 02:17 UTC, same cadence as the original al-maktaba-al-basiqa build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-index
+  cancel-in-progress: false
+
+jobs:
+  build-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore harvest source cache (PDF addresses already fetched)
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: harvest-sources-${{ github.run_id }}
+          restore-keys: harvest-sources-
+      - name: Harvest book links with vendored upstream harvester
+        env:
+          USE_TELEGRAM: "1"
+        run: python3 harvest/harvest.py
+      - name: Validate harvest and build catalog.sqlite
+        run: |
+          python3 refresh_index.py \
+            --skip-harvest --skip-s3 \
+            --repo-dir "$GITHUB_WORKSPACE" \
+            --data-dir "$GITHUB_WORKSPACE/site/data" \
+            --catalog-out "$GITHUB_WORKSPACE/catalog.sqlite"
+      - name: Validate completeness against previous meta if available
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          meta = json.load(open("site/data/meta.json", encoding="utf-8"))["languages"]
+          for lang, d in meta.items():
+              for f in (f"site/data/books-{lang}.json", f"site/data/books-{lang}-top.json"):
+                  if not os.path.exists(f) or os.path.getsize(f) < 1000:
+                      sys.exit(f"{f} is missing or empty")
+              if not (d.get("count") or d.get("group_count")):
+                  sys.exit(f"{lang} has zero records")
+          print("validated languages:", ", ".join(f"{k}={v.get('count', '?')}" for k, v in meta.items()))
+          PY
+      - name: Save harvest source cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: harvest-sources-${{ github.run_id }}
+      - name: Upload catalog index artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maktaba-catalog-index
+          path: |
+            catalog.sqlite
+            site/data/meta.json
+          retention-days: 14

@@ -27,6 +27,7 @@ CORE_UNITS = [
     "maktaba-catalog.service",
     "maktaba-queue-producer.service",
     "maktaba-queue-monitor.service",
+    "maktaba-recovery.service",
     "sync-dotfiles.timer",
 ]
 ALL_UNITS = CORE_UNITS + QUEUE_WORKERS + OCR_WORKERS
