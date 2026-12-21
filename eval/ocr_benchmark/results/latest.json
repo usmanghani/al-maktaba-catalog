@@ -1,0 +1,1266 @@
+{
+ "generated_at": "2026-12-21T07:53:12Z",
+ "eval_set": "maktaba-ocr-benchmark-v1",
+ "eval_dir": "/data/work/al-maktaba-catalog/eval/ocr_benchmark",
+ "backend": "openrouter",
+ "models": [
+  {
+   "model": "qwen/qwen3-vl-30b-a3b-instruct",
+   "price_per_million": {
+    "prompt": 0.15,
+    "completion": 0.6
+   },
+   "pages_ok": 8,
+   "errors": 0,
+   "mean_cer": 0.2451,
+   "mean_wer": 0.4414,
+   "avg_cost_per_page": 0.000882,
+   "total_cost_usd": 0.007057,
+   "latency_p50_s": 10.748,
+   "latency_p95_s": 12.186,
+   "per_lang": {
+    "ar": {
+     "count": 2,
+     "mean_cer": 0.607,
+     "mean_wer": 0.7417
+    },
+    "en": {
+     "count": 2,
+     "mean_cer": 0.0065,
+     "mean_wer": 0.0214
+    },
+    "hi": {
+     "count": 2,
+     "mean_cer": 0.0411,
+     "mean_wer": 0.1479
+    },
+    "ur": {
+     "count": 2,
+     "mean_cer": 0.3258,
+     "mean_wer": 0.8546
+    }
+   },
+   "results": [
+    {
+     "page_id": "ar_01",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.2302,
+     "wer": 0.4865,
+     "latency_s": 9.394,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 482,
+      "total_tokens": 1988,
+      "cost": 0.0005151,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0005151,
+       "upstream_inference_prompt_cost": 0.0002259,
+       "upstream_inference_completions_cost": 0.0002892
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0005151,
+     "hypothesis": "الحمد لله رب العالمين، والصلاة والسلام على سيد المرسلين\nأما بعد! فأعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم\nفي حالة إقامة دورة صفة صلاة الجنازة بالمسجد، يرجى تلقين\nالمشاركين نية الاعتكاف بصوت مرتفع بحيث يردون وراءه بقصد\nالتعليم والتدكير: \"نويت سنة الاعتكاف\".\nفضل الصلاة على النبي ﷺ\nعن سيدنا عبد الله بن مسعود رضي الله تعالى عنه، أن رسول\nالله ﷺ قال: «أَوَّلُ التَّائِسِ يَوْمَ الْقِيَامَةِ أَكْثَرُهُمْ عَلَى صَلَاةٌ».(1)\nصلوا على الحبيب! صلِّ الله على سيدنا محمد\nعن سيدنا سهل بن سعد الساعدي رضي الله تعالى عنه قال:\nقال رسول الله ﷺ: «نِيَّةُ الْمُؤْمِنِ خَيْرٌ مِنْ عَمَلِهِ».(2)\nأيها الأحبة! لا تنسوا: كلما زادت النيات الحسنة زاد الأجر.\nنويت التعلم والتعليم الإفادة والاستفادة ابتغاء وجه الله تعالى\nوثوابه وقربه، والمشاركة في دورة صلاة الجنازة من بدايتها إلى\n(1) سنن الترمذي، كتاب الوتر، باب ما جاء في فضل الصلاة على النبي ﷺ.\n(2) المعجم الكبير، من اسمه سهل بن سعد الساعدي، 6/185 (5942).\n+92 311 6336937\narabic@dawateislami.net\nGlobal Islamic Centre, Faizan-e-Madinah,\nNear Capital Telephone Exchange, Main\nUniversity Road, Karachi, Pakistan.\nhttps://www.arabicdawateislami.net/"
+    },
+    {
+     "page_id": "ar_02",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.9839,
+     "wer": 0.9969,
+     "latency_s": 65.618,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 4096,
+      "total_tokens": 5602,
+      "cost": 0.0026835,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0026835,
+       "upstream_inference_prompt_cost": 0.0002259,
+       "upstream_inference_completions_cost": 0.0024576
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0026835,
+     "hypothesis": "كتب السيرة والشمال\nشريحة\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة الزرقاء\nالثلاثة"
+    },
+    {
+     "page_id": "en_01",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.0079,
+     "wer": 0.0249,
+     "latency_s": 12.186,
+     "usage": {
+      "prompt_tokens": 1638,
+      "completion_tokens": 590,
+      "total_tokens": 2228,
+      "cost": 0.0005997,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0005997,
+       "upstream_inference_prompt_cost": 0.0002457,
+       "upstream_inference_completions_cost": 0.000354
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0005997,
+     "hypothesis": "Chapter.1 THE DIVINE PLANNING\n\nCentre of the whole world\n\nThe Holy Prophet (S.A.W.W) was sent to the country \"Arabia\" which is in the midst of the whole world. You can look at the map of the world .The country \"Arabia\" is situated at borders of the three continents; Africa, Europe, and Asia. The most heart -touching as compare to all is the \"City of the Birth of the Holy Prophet (S.A.W.W) named as \"Makkah \"and in dictionary 'naval of the earth' is called \"Makkah\"and central bone marrow is also called \"Makkah\".The well-known book of languages 'Mufdrat \" tells that; Makkah is called Makkah as being present in the midst of the world. So, the voice rising from Arabia has same speed and approach for whole the world and \"Birth of the Holy Prophet (S.A.W.W)\" in the central city is \"Divine Favor\" (Allah's Blessing) for His Prophet hood.\n\n\"Arabic\" the Most Comprehensive Language of the World.\n\nThe language of the Holy Prophet (S.A.W.W) is Arabic. The Arabic language is the most comprehensive language. It can give all discourse in short words .For example, we say in Urdu;\nIts\nEnglish translation \"God is one.\"In Arabic translation is;\nIt is point to be noted, the pairs of\nthree words have been used both in Urdu and English translation. In contrary to this, Arabic has the\nsame meaning in the two words. Let see another example:\n\nArabic:\nUrdu:\nEnglish: There is no God but Allah.\n\nThe advent of the Holy Prophet (S.A.W.W) in the centre of the world and then the comprehensive Arabic language of the Holy Prophet (S.A.W.W) and the Holy Quran also give an empowerment to the Prophet hood of the Apostle of Allah.\n\nMuhammad, Quran and Islam\n\nThe name of our Holy Prophet (S.A.W.W) is \"Muhammad\". The meaning of Muhammad is \"The Name having the highest admiration \"or the most laudable. This name represents that His Personality has the greatest qualities and free from all defects and ambiguity. There is no such beautiful name for any Apostle or any religious leader of the world. The name of the book revealed on Him is the Holy Quran. The meaning of the Holy Quran is \"the Book having large number of readers .You can observe through visiting the whole world. Undoubtedly, the Holy Quran has been recited with original text (words) and has the largest numbers of readers than all other books.\n\nHowever, it is impossible to count the number of persons committed the Holy Quran to their memory. Numerous interpretations and exegeses (Tafaseer) of the Holy Quran have been written. The Holy"
+    },
+    {
+     "page_id": "en_02",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.005,
+     "wer": 0.0179,
+     "latency_s": 8.438,
+     "usage": {
+      "prompt_tokens": 1638,
+      "completion_tokens": 630,
+      "total_tokens": 2268,
+      "cost": 0.0006237,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0006237,
+       "upstream_inference_prompt_cost": 0.0002457,
+       "upstream_inference_completions_cost": 0.000378
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0006237,
+     "hypothesis": "Quran has been taught at every place and every institution. The name of our religion is Islam. The meaning of Islam is \"to accept\", \"to acknowledge\". It means, one who accepts, the ways of Islam are open for entrance. The word Islam has no smell for any personality, nation, territory and short time. The names of other religions show their attachment for any person or any territory or limitation for any nation. In opposite to this, Islam is Universal and religion of all mankind. Therefore, God Says in the Holy Quran; \"Say you, \"O mankind,\" I am Messenger to you all from Allah.\" (A-Raf 7:158)\n\n**Chapter.2 Perfections and Miracles**\n\n**(1). The Purpose of Human's Life**\n\nThe life of a Muslim is not aimless like common people, so Islam tells what is the aim of life? The Holy Quran describes;\n\n\"And I have created the jinn and the men only for this that they may worship Me\" (Al-Zariyat: 56)\n\nAt another place Quran narrates:\n\n\"Undoubtedly, We created man from mingled sperm drop that We might try him, so We made him hearing seeing.\" (Ad-Dahr: 2)\n\nThe Holy Quran has explained that purpose of man's life is not only to eat bread or to give birth of children. The main purpose is to keep the character and personality traits at right angle. One dog quarrels with another for bread and sexual intercourse is also done by a pig, then what is the reason of man's superiority over all of these? This is the point of difference which has caused devastation for non-Muslim as they are unable to understand the differentiation. Illegal sexual intercourse has made the youth impotent and they are ineffective for marriage. The young generation has been entrapped by AIDS and various kinds of diseases. The group of these youngsters are insecure except the shelter of Islam. Our Holy Prophet (S.A.W.W) Said;\n\n\"Hence, the person who would guarantee me about the thing between two jaws and about the thing between two legs, I guarantee him of paradise (Jannah). (Bukhari: 6474)\"\n\nBe attentive! The words of this tradition (hadith) have so meaningful expression with respect to the morality building of mankind. The thing between two jaws mean tongue's proper use which is related to the rights of people and thing between two legs mean private part (Sharam gah) which is related to the Rights of the God. It has been cured for the most dangerous disease of the world in brevity (in short words). Once, it was questioned from the Holy Prophet (S.A.W.W): Who is the most sensible and careful person? Said;\n\n\"One who mostly remembers the death than that of others and be fully prepared for death before its time. Those people (Such people) are the most wise, have earned grace of the world and marvelous achievement for the Day of Resurrection\" (Al-Mojam-al -Aust, Lil- Tibrani No: 6488)"
+    },
+    {
+     "page_id": "hi_01",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.0545,
+     "wer": 0.2015,
+     "latency_s": 11.85,
+     "usage": {
+      "prompt_tokens": 1286,
+      "completion_tokens": 722,
+      "total_tokens": 2008,
+      "cost": 0.0006261,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0006261,
+       "upstream_inference_prompt_cost": 0.0001929,
+       "upstream_inference_completions_cost": 0.0004332
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0006261,
+     "hypothesis": "2\nकटरा कोतवाली के पीछे, मुहम्मदी गली\nमिर्जापुर - 231001 (यू0पी0)\nमो0 - 9919737053\nमउपस्कूपेसंउपबतमेमंतबी01 / लीववणबवउ\n-:बिस्मिल्लाहिर्रहमानिर्रहीम:-\nहमारे इस 'किताब' का मक़सद सिर्फ़ और सिर्फ़ ये है\nकि लोग “शिर्क-ओ-बिद़्अत” को छोड़कर सिर्फ़ एक\nअल्लाह की इबादत और एक रसूल (सल्लल्लाहु अलैहि\nवसल्लम) की इताअत पर लग जायें । तक़लीद छोड़कर\n\"इतिबाअ-ए-सुन्नत\" को लाज़िम पकड़ लें और\nअपनी निजात सिर्फ़ और सिर्फ़ पैग़म्बर-ए-इस्लाम\nहज़रत मुहम्मद (सल्लल्लाहु अलैहि वसल्लम) की पैरवी\nकरने में ही समझें ।\nइसके लिए हम कुरआन-ओ-हदीस की\nरोशनी में आम-ओ-ख़ास सभी लोगों तक हिन्दी में\nअलग-अलग मसाएल पर किताबें लिखकर पढ़ूँचा रहे\nहैं और अल्लाह तआला का बहुत-बहुत\nशुक्र-ओ-एहसान है कि बड़ी तेज़ी से लोगों में\nइस्लाह हो रहा है और लोग “शिर्क-ओ-बिद़्अत” को\nबहिष्टी ज़ेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "hi_02",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.0276,
+     "wer": 0.0944,
+     "latency_s": 9.646,
+     "usage": {
+      "prompt_tokens": 1286,
+      "completion_tokens": 827,
+      "total_tokens": 2113,
+      "cost": 0.0006891,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0006891,
+       "upstream_inference_prompt_cost": 0.0001929,
+       "upstream_inference_completions_cost": 0.0004962
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0006891,
+     "hypothesis": "3\nछोड़कर “तौहीद-ओ-सुन्नत” को अपना रहे हैं और हमारे काफिले में भी शामिल हो रहे हैं।\nकुछ लोगों को शिकायत रहती है कि मैं कहीं-कहीं सख्त अल्फ़ाज़ लिख देता हूँ जो उन्हें बुरा लगता है तो मैं आपको बता दूँ कि वो अल्फ़ाज़ मैं आम लोगों के लिये नहीं बल्कि ख़ास तौर से उन बिद्वान्ती और मुक़ल्लिद पेट के पुजारी मौलवियों व हठधर्मी लोगों के लिये लिखता हूँ जो कि सिर्फ़ अपना जहन्नम भरने के लिये लोगों को अल्लाह के सीधी राह से रोकते हैं और नादान लोगों ने उन्हें अपना ‘रब’ बना लिया है और वो भी हम उन्हें गाली नहीं देते हैं सिर्फ़ इतना कहते हैं कि अगर वाकई वो सच्चे हैं और नबी (सल्लल्लाहु अलैहि वसल्लम) को मानने वाले हैं तो आयें हमारे सामने और अपना अक़ीदा कुरआन-ओ-सुन्नत से साबित करें। अगर वो सच्चे हैं तो क्यों नहीं सामने आते? सिर्फ़ मुझे जाहिल- पागल कहकर क्यूँ टाल देते हैं?\nआज मैं ऐसी किताब के मसाएल से आपको ताअरुफ कराने जा रहा हूँ जिसे आज काफी लोगों ने बहिष्टी ज़ेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "ur_01",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.2905,
+     "wer": 0.8442,
+     "latency_s": 7.498,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 669,
+      "total_tokens": 2175,
+      "cost": 0.0006273,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0006273,
+       "upstream_inference_prompt_cost": 0.0002259,
+       "upstream_inference_completions_cost": 0.0004014
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0006273,
+     "hypothesis": "08\n\nپھر چھے مندر والوں بھٹوں کو پوچھتے ہیں یا جو لوگ اللہ کے اولاد مانتے ہیں جسے عیسائی حضرت عیسیٰ کو اللہ کا بیٹا بتاتے ہیں، اسے لوگ مشرک کہتے ہیں۔ جو لوگ دل سے مسلمان نہیں صرف ظاہری طور پر کہہ دیتے ہیں کہ ہم مسلمان ہیں اسے لوگ کو منافق کہتے ہیں۔ کافر مشرک اور منافق کی بھی بخشت نہ ہوگی اور پیلوگ بہیشتر دوڑ خ کے عذاب میں رہیں گے۔ (اللہ ہم سب کو پناہ دے)\n\nطہٰ ہار ت کا بیان\n\nطہٰ ہار ت نجی یا کی کا اسلام میں بڑا ادھل ہے۔ قرآن شریف میں ارشاد ہے۔\n\nإنَّ اللَّهَ يُحِبُّ التَّوَّابِينَ وَ يُحِبُّ الْمُتَطَهِّرِينَ\n\nلیکن یقین جانو کہ اللہ تعالیٰ خوب تو بہ کرنے والوں کو اوراچھی طرح پاکی حاصل کرنے والوں کو دوست رکھتا ہے۔\n\nنماز جیسے ہو نے کے لیے بدن، پیرے اور جا نے نماز کا پاک ہونا اور بضوء ہونا شرط ہے۔\n\nحديث: فرمايا آقا نے وہ جہاں علیہ السلام نے کوئی نماز نہیں پڑی کے قبول نہیں ہوتی اور کوئی صدقہ حرام مال سے قبول نہیں ہوتا۔\n\nوضو کے فرائض:\n\nوضو میں چار فرض ہیں۔\n\n- پیشانی کے بالوں سے لے کر چھوٹی کے نچے چھا دو دو لوں کا نو کی لوکت میں دو نا۔\n\n- دو لوں پاکر کہنے والے سمیت دو نا۔"
+    },
+    {
+     "page_id": "ur_02",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.3611,
+     "wer": 0.8651,
+     "latency_s": 12.153,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 777,
+      "total_tokens": 2283,
+      "cost": 0.0006921,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0006921,
+       "upstream_inference_prompt_cost": 0.0002259,
+       "upstream_inference_completions_cost": 0.0004662
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0006921,
+     "hypothesis": "12\n\nپھر کہنے ہیں سبیت دو لوں یا تھو دو لو - پچھلے دا ہننا یا تھو سبیت بار پھر بایاں یا تھو سبیت بار دو لو -\n\nپھر دو لو یا تھو پایی سے ترکر کے لیتی بھگل کر سرکا سچ کرو - سرکا سچ اس طرح کر کو\n\nد و لو یا تھو پایی سے ترکر کے دا سبیت یا تھو اور بار سبیت یا تھو کی انگلیاں بار مل کر پیش گئی\n\nکے بابوں پر دھکا گردی کتے لے جا تو پھر گردی سے دو لو یا تھو کی تفصیلیوں کو\n\nکا نوں کے پاس سے گذر ار ٹے کا نوں کے دو لو سوار خون میں شہادت کی انگلیاں\n\nداخل کر دو اور گلو ٹھوں سے کا نوں کی پیش ٹے کا سچ کر دو اور گلو ٹھوں کی پیش ٹے سے گردان کا\n\nسچ کرو -\n\nپھر سبیت میں مرتبہ دو لو یا تھو نوں سبیت دو لو - پچھلے دا ہننا یا تھو بایاں یا تھو\n\nد و لو\n\nوضوء سے فارغ ہو کر یہ دعا پڑھو :\n\nاَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ وَ حَدَّةُ لَا شَرِيكَ لَهُ وَ أَشْهَدُ أَنَّ مُحَمَّدًا عَبْدُهُ وَ رَسُولُهُ\n\nاللَّهُمَّ اجْعَلْنِي مِنَ التَّوَابِينَ وَ اجْعَلْنِي مِنَ الْمُتَطَهِّرِينَ\n\nتر جمہ : میں گواہی دیتا ہوں کہ اللہ کے سوا کوئی معبود نہیں ہے اس کا کوئی شریک نہیں اور\n\nگواہی دیتا ہوں کہ حضرت محمد ﷺ اس کے بندے اور رسول ہیں - اے اللہ تو مجھے خوب زیادہ توبہ\n\nکرنے والوں میں اور خوب زیادہ کی حاصل کرنے والوں میں شامل فرما دے -"
+    }
+   ]
+  },
+  {
+   "model": "deepseek/deepseek-v4.1-flash-1214",
+   "price_per_million": {
+    "prompt": 0.034,
+    "completion": 0.6
+   },
+   "pages_ok": 8,
+   "errors": 0,
+   "mean_cer": 0.2205,
+   "mean_wer": 0.3532,
+   "avg_cost_per_page": 0.001251,
+   "total_cost_usd": 0.01001,
+   "latency_p50_s": 8.482,
+   "latency_p95_s": 14.051,
+   "per_lang": {
+    "ar": {
+     "count": 2,
+     "mean_cer": 0.2334,
+     "mean_wer": 0.3778
+    },
+    "en": {
+     "count": 2,
+     "mean_cer": 0.0061,
+     "mean_wer": 0.0193
+    },
+    "hi": {
+     "count": 2,
+     "mean_cer": 0.0272,
+     "mean_wer": 0.0939
+    },
+    "ur": {
+     "count": 2,
+     "mean_cer": 0.6153,
+     "mean_wer": 0.9219
+    }
+   },
+   "results": [
+    {
+     "page_id": "ar_01",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.2469,
+     "wer": 0.5066,
+     "latency_s": 4.738,
+     "usage": {
+      "prompt_tokens": 1010,
+      "completion_tokens": 1859,
+      "total_tokens": 2869,
+      "cost": 0.00088683,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00088683,
+       "upstream_inference_prompt_cost": 0.00010605,
+       "upstream_inference_completions_cost": 0.00078078
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1359,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.00114974,
+     "hypothesis": "إدارة الشؤون العربية\nArabic Department Of Dawateislami\n\nالحمدُ لله ربّ العالمين، والصّلاة والسّلام على سيّد المرسلين\nأمّا بعد! فأعود بالله من الشّيطان الرّجيم بسم الله الرّحمن الرّحيم\nفي حالة إقامة دورة صفة صلاة الجنازة بالمسجد، يرجى تلقين\nالمشاركين نيّة الاعتكاف بصوت مرتفع بحيث يردون وراءه بقصد\nالتعليم والتذكير: \"نويتُ سنّة الاعتكاف\".\n\nفضل الصلاة على النبي ﷺ\n\nعن سيّدنا عبد الله بن مسعودٍ رضي الله تعالى عنه، أنّ رسولَ\nالله ﷺ قال: «أَوْلَى النَّاسِ بِي يَوْمَ الْقِيَامَةِ أَكْثَرُهُمْ عَلَيَّ صَلَاةً»(١).\n\nصلوا على الحبيب!        صلى الله على سيدنا محمد\n\nعن سيّدنا سهل بن سعد الساعدي رضي الله تعالى عنه قال:\nقال رسول الله ﷺ: «نِيَّةُ الْمُؤْمِنِ خَيْرٌ مِنْ عَمَلِهِ»(٢).\n\nأيها الأحبّة! لا تنسوا: كلّما زادت النيّات الحسنة زاد الأجر.\nنويْتُ التعلّم والتعليم الإفادة والاستفادة ابتغاء وجه الله تعالى\nوثوابه وقربه، والمشاركة في دورة صلاة الجنازة من بدايتها إلى\n\n(١) \"سنن الترمذي\"، كتاب الوتر، باب ما جاء في فضل الصلاة على النبي ﷺ،\n٢/٦٧، (٤٨٤).\n(٢) \"المعجم الكبير\"، من اسمه سهل بن سعد الساعدي، ٦/١٨٥، (٥٩٤٢).\n\n+92 311 6336937\narabic@dawateislami.net\nGlobal Islamic Centre, Faizan-e-Madinah,\nNear Capital Telephone Exchange, Main\nUniversity Road, Karachi, Pakistan.\nhttps://www.arabicdawateislami.net/"
+    },
+    {
+     "page_id": "ar_02",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.2198,
+     "wer": 0.249,
+     "latency_s": 2.604,
+     "usage": {
+      "prompt_tokens": 1010,
+      "completion_tokens": 769,
+      "total_tokens": 1779,
+      "cost": 0.00042903,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00042903,
+       "upstream_inference_prompt_cost": 0.00010605,
+       "upstream_inference_completions_cost": 0.00032298
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 403,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.00049574,
+     "hypothesis": "كتب السيرة والشمائل\n\nشرح\nالعلامة الزرقاني\nعلى\nمواهب اللدنية\nبالمنح المحمدية\nللإمام القسطلاني\nالمتوفى سنة ٩٢٣هـ\nتحقيق\nمصطفى عبد القادر عطا\nمكتبة\nالعلوم والحكم\nDKI\nدار الكتب العلمية\n\nوفاء الوفا\nبأخبار دار المصطفى\nتأليف\nعلي بن عبد الله بن أحمد السمهوري الشافعي\nالمتوفى سنة ٩١١هـ\nتحقيق\nمحمد بهجة الأثري\nدار الكتب العلمية\n\nيُعدّ هذا الكتاب أجمع وأوفى ما صنف في\nوصف المدينة المنورة على ساكنها أفضل وأتم\nالتسليم، يتحدث عن أخبار المدينة المنورة، وكل\nما يتعلق بهذه المدينة الجليلة وكل ما له صلة\nبمساكن الرسول ﷺ وأصحابه، ويبين الأحكام\nالمتعلقة بها وغير ذلك.\n\nيعتبر كتاب شرح العلامة الزرقاني على\nالمواهب اللدنية بالمنح المحمدية من الكتب\nالهامة للباحثين المهتمين بدراسة السيرة\nوالهدي النبوي الشريف؛ حيث يدخل الكتاب\nفي نطاق تخصص السيرة النبوية المطهرة\nوالفروع ذات الصلة من فقه وحديث وعقيدة.\n\nللتحميل للقراءة للتحميل للقراءة\n\nلقراءة المزيد من الكتب الإسلامية على موقعنا الرسمي\nاضغط هنا"
+    },
+    {
+     "page_id": "en_01",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.0074,
+     "wer": 0.0228,
+     "latency_s": 6.298,
+     "usage": {
+      "prompt_tokens": 1078,
+      "completion_tokens": 1704,
+      "total_tokens": 2782,
+      "cost": 0.00062074,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00062074,
+       "upstream_inference_prompt_cost": 7.546e-05,
+       "upstream_inference_completions_cost": 0.00054528
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1090,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.001059052,
+     "hypothesis": "**Chapter.1 THE DIVINE PLANNING**\n\n**Centre of the whole world**\n\nThe Holy Prophet (S.A.W.W) was sent to the country “Arabia” which is in the midst of the whole\nworld. You can look at the map of the world .The country “Arabia” is situated at borders of the three\ncontinents; Africa, Europe, and Asia. The most heart -touching as compare to all is the “City of the Birth\nof the Holy Prophet (S.A.W.W) named as “Makkah “and in dictionary ‘naval of the earth’ is called\n“Makkah”and central bone marrow is also called “Makkah”.The well-known book of languages ‘Mufrdat\n” tells that; Makkah is called Makkah as being present in the midst of the world. So, the voice rising from\nArabia has same speed and approach for whole the world and “Birth of the Holy Prophet (S.A.W.W)” in\nthe central city is “Divine Favor” (Allah’s Blessing) for His Prophet hood.\n\n**“Arabic” the Most Comprehensive Language of the World.**\n\nThe language of the Holy Prophet (S.A.W.W) is Arabic. The Arabic language is the most comprehensive\nlanguage. It can give all discourse in short words .For example, we say in Urdu;                    Its\nEnglish translation “God is one.”In Arabic translation is;                    .It is point to be noted, the pairs of\nthree words have been used both in Urdu and English translation. In contrary to this, Arabic has the\nsame meaning in the two words. Let see another example:\n\nArabic:\n\nUrdu:\n\nEnglish: There is no God but Allah.\n\nThe advent of the Holy Prophet (S.A.W.W) in the centre of the world and then the comprehensive Arabic\nlanguage of the Holy Prophet (S.A.W.W) and the Holy Quran also give an empowerment to the Prophet\nhood of the Apostle of Allah.\n\n**Muhammad, Quran and Islam**\n\nThe name of our Holy Prophet (S.A.W.W) is “Muhammad”. The meaning of Muhammad is “The Name\nhaving the highest admiration “or the most laudable. This name represents that His Personality has the\ngreatest qualities and free from all defects and ambiguity. There is no such beautiful name for any\nApostle or any religious leader of the world. The name of the book revealed on Him is the Holy Quran.\nThe meaning of the Holy Quran is “the Book having large number of readers .You can observe through\nvisiting the whole world. Undoubtedly, the Holy Quran has been recited with original text (words) and\nhas the largest numbers of readers than all other books.\n\nHowever, it is impossible to count the number of persons committed the Holy Quran to their memory.\nNumerous interpretations and exegeses (Tafaseer) of the Holy Quran have been written. The Holy"
+    },
+    {
+     "page_id": "en_02",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.0048,
+     "wer": 0.0159,
+     "latency_s": 14.051,
+     "usage": {
+      "prompt_tokens": 1078,
+      "completion_tokens": 1819,
+      "total_tokens": 2897,
+      "cost": 0.00050124,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00050124,
+       "upstream_inference_prompt_cost": 6.468e-05,
+       "upstream_inference_completions_cost": 0.00043656
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1161,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.001128052,
+     "hypothesis": "Quran has been taught at every place and every institution. The name of our religion is Islam. The\nmeaning of Islam is “to accept”, “to acknowledge”. It means, one who accepts, the ways of Islam are\nopen for entrance. The word Islam has no smell for any personality, nation, territory and short time .The\nnames of other religions show their attachment for any person or any territory or limitation for any\nnation. In opposite to this, Islam is Universal and religion of all mankind. Therefore, God Says in the Holy\nQuran; “Say you, “O mankind,” I am Messenger to you all from Allah.”(A-Raf 7:158)\n\n**Chapter.2 Perfections and Miracles**\n\n**(1).The Purpose of Human’s Life**\n\nThe life of a Muslim is not aimless like common people, so Islam tells what is the aim of life? The Holy\nQuran describes;\n\n“And I have created the jinn and the men only for this that they may worship Me” (Al-Zariyat: 56)\n\nAt another place Quran narrates:\n\n“Undoubtedly, We created man from mingled sperm drop that We might try him, so We made him\nhearing seeing.”(Ad-Dahr: 2)\n\nThe Holy Quran has explained that purpose of man’s life is not only to eat bread or to give birth of\nchildren. The main purpose is to keep the character and personality traits at right angle. One dog\nquarrels with another for bread and sexual intercourse is also done by a pig, then what is the reason of\nman’s superiority over all of these? This is the point of difference which has caused devastation for non-\nMuslim as they are unable to understand the differentiation. Illegal sexual intercourse has made the\nyouth impotent and they are ineffective for marriage. The young generation has been entrapped by\nAIDS and various kinds of diseases .The group of these youngsters are insecure except the shelter of\nIslam. Our Holy Prophet (S.A.W.W) Said;\n\n“Hence, the person who would guarantee me about the thing between two jaws and about the thing\nbetween two legs, I guarantee him of paradise (Jannah). (Bukhari: 6474)”\n\nBe attentive! The words of this tradition (hadit) have so meaningful expression with respect to the\nmorality building of mankind. The thing between two jaws mean tongue’s proper use which is related to\nthe rights of people and thing between two legs mean private part (Sharam gah) which is related to the\nRights of the God. It has been cured for the most dangerous disease of the world in brevity (in short\nwords). Once, it was questioned from the Holy Prophet (S.A.W.W): Who is the most sensible and careful\nperson? Said;\n\n“One who mostly remembers the death than that of others and be fully prepared for death before its\ntime. Those people (Such people) are the most wise, have earned grace of the world and marvelous\nachievement for the Day of Resurrection “(Al-Mojam-al –Aust, Lil- Tibrani No: 6488)"
+    },
+    {
+     "page_id": "hi_01",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.032,
+     "wer": 0.0989,
+     "latency_s": 6.014,
+     "usage": {
+      "prompt_tokens": 874,
+      "completion_tokens": 1468,
+      "total_tokens": 2342,
+      "cost": 0.00016428,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00016428,
+       "upstream_inference_prompt_cost": 1.748e-05,
+       "upstream_inference_completions_cost": 0.0001468
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1043,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.000910516,
+     "hypothesis": "2\n\nकटरा कोतवाली के पीछे, मुहम्मदी गली\nमिर्जापुर – 231001 (यू0पी0)\nमो0 – 9919737053\nमउपसरूपेसउपबतमेमंतबी01/ लीववण्बवउ\n–:बिस्मिल्लाहिर्रहमानिर्रहीम:–\n\nहमारे इस ‘किताब’ का मकसद सिर्फ और सिर्फ ये है\nकि लोग “शिर्क–ओ–बिदअत” को छोड़कर सिर्फ एक\nअल्लाह की इबादत और एक रसूल (सल्लल्लाहु अलैहि\nवसल्लम) की इताअत पर लग जायें। तक्लीद छोड़कर\n“इत्तिबाअ–ए–सुन्नत” को लाजिम पकड़ लें और\nअपनी निजात सिर्फ और सिर्फ पैगम्बर–ए–इस्लाम\nहजरत मुहम्मद (सल्लल्लाहु अलैहि वसल्लम) की पैरवी\nकरने में ही समझें।\n\nइसके लिए हम कुरआन–ओ–हदीस की\nरोशनी में आम–ओ–खास सभी लोगों तक हिन्दी में\nअलग–अलग मसाएल पर किताबें लिखकर पहुँचा रहे\nहैं और अल्लाह तआला का बहुत–बहुत\nशुक्र–ओ–एहसान है कि बड़ी तेजी से लोगों में\nइसलाह हो रहा है और लोग “शिर्क–ओ–बिदअत” को\n\nबहिश्ती जेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "hi_02",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.0225,
+     "wer": 0.0889,
+     "latency_s": 11.649,
+     "usage": {
+      "prompt_tokens": 874,
+      "completion_tokens": 2170,
+      "total_tokens": 3044,
+      "cost": 0.0009076,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0009076,
+       "upstream_inference_prompt_cost": 7.866e-05,
+       "upstream_inference_completions_cost": 0.00082894
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1631,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.001331716,
+     "hypothesis": "3\n\nछोड़कर “तौहीद–ओ–सुन्नत” को अपना रहे हैं और\nहमारे काफिले में भी शामिल हो रहे हैं।\n\nकुछ लोगों को शिकायत रहती है कि मैं\nकहीं–कहीं सख्त अल्फाज़ लिख देता हूँ जो उन्हें बुरा\nलगता है तो मैं आपको बता दूँ कि वो अल्फाज़ मैं\nआम लोगों के लिये नहीं बल्कि ख़ास तौर से उन\nबिदअती और मुक़ल्लिद पेट के पुजारी मौलवियों व\nहठधर्मी लोगों के लिये लिखता हूँ जो कि सिर्फ़ अपना\nजहन्नम भरने के लिये लोगों को अल्लाह के सीधी\nराह से रोकते हैं और नादान लोगों ने उन्हें अपना\n‘रब’ बना लिया है और वो भी हम उन्हें गाली नहीं\nदेते हैं सिर्फ़ इतना कहते हैं कि अगर वाकई वो सच्चे\nहैं और नबी (सलल्लाहु अलैहि वसल्लम) को मानने वाले हैं तो\nआयें हमारे सामने और अपना अक़ीदा\nकुरआन–ओ–सुन्नत से साबित करें। अगर वो सच्चे हैं\nतो क्यों नहीं सामने आते? सिर्फ़ मुझे जाहिल– पागल\nकहकर क्यूँ टाल देते हैं?\n\nआज मैं ऐसी किताब के मसाएल से आपको\nताअरुफ़ कराने जा रहा हूँ जिसे आज काफ़ी लोगों ने\n\nबहिश्ती जेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "ur_01",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.2307,
+     "wer": 0.8438,
+     "latency_s": 10.667,
+     "usage": {
+      "prompt_tokens": 985,
+      "completion_tokens": 2349,
+      "total_tokens": 3334,
+      "cost": 0.00065468,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00065468,
+       "upstream_inference_prompt_cost": 0.0001379,
+       "upstream_inference_completions_cost": 0.00051678
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1838,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0014428899999999998,
+     "hypothesis": "08\n\nہیں جیسے ہندو لوگ بتوں کو پوجتے ہیں یا جو لوگ اللہ کیلئے اولاد مانتے ہیں جیسے عیسائی حضرت عیسیٰ\nکو اللہ کا بیٹا بتاتے ہیں ، ایسے لوگ مشرک ہیں ۔ جولوگ دل سے مسلمان نہیں صرف ظاہری طور پر\nکہہ دیتے ہیں کہ ہم مسلمان ہیں ایسے لوگوں کو منافق کہتے ہیں ۔ کافر مشرک اور منافق کی کبھی\nبخشش نہ ہوگی اور یہ لوگ ہمیشہ دوزخ کے عذاب میں رہیں گے ۔ (اللہ ہم سب کو پناہ دے)\n\n﴿ طہارت کا بیان ﴾\n\nطہارت یعنی پاکی کا اسلام میں بڑا دخل ہے ۔ قرآن شریف میں ارشاد ہے ۔\n\nإِنَّ اللَّهَ يُحِبُّ التَّوَّابِينَ وَيُحِبُّ الْمُتَطَهِّرِينَ\n\nیعنی یقین جانو کہ اللہ تعالیٰ خوب توبہ کرنے والوں کو اور اچھی طرح پاکی حاصل کرنے والوں کو\nدوست رکھتا ہے ۔\n\nنماز صحیح ہونے کیلئے بدن ، کپڑے اور جائے نماز کا پاک ہونا اور باوضو ہونا شرط ہے ۔\nحدیث: فرمایا آقائے دوجہاں ﷺ نے کہ کوئی نماز بغیر پاکی کے قبول نہیں ہوتی اور کوئی\nصدقۂ حرام مال سے قبول نہیں ہوتا ۔\n\nوضو کے فرائض:\n\nوضو میں چار فرض ہیں ۔\n۱۔ پیشانی کے بالوں سے لے کر ٹھوڑی کے نیچے اور دونوں کانوں کی لو تک منہ دھونا ۔\n۲۔ دونوں ہاتھ کہنیوں سمیت دھونا ۔"
+    },
+    {
+     "page_id": "ur_02",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 1.0,
+     "wer": 1.0,
+     "latency_s": 16.615,
+     "usage": {
+      "prompt_tokens": 1010,
+      "completion_tokens": 4096,
+      "total_tokens": 5106,
+      "cost": 0.0004298,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0004298,
+       "upstream_inference_prompt_cost": 2.02e-05,
+       "upstream_inference_completions_cost": 0.0004096
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 4096,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0024919399999999998,
+     "hypothesis": ""
+    }
+   ]
+  },
+  {
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "price_per_million": {
+    "prompt": 0.098,
+    "completion": 0.29400000000000004
+   },
+   "pages_ok": 8,
+   "errors": 0,
+   "mean_cer": 0.1342,
+   "mean_wer": 0.3329,
+   "avg_cost_per_page": 0.0007,
+   "total_cost_usd": 0.005599,
+   "latency_p50_s": 8.829,
+   "latency_p95_s": 11.38,
+   "per_lang": {
+    "ar": {
+     "count": 2,
+     "mean_cer": 0.2354,
+     "mean_wer": 0.3748
+    },
+    "en": {
+     "count": 2,
+     "mean_cer": 0.0061,
+     "mean_wer": 0.0193
+    },
+    "hi": {
+     "count": 2,
+     "mean_cer": 0.0382,
+     "mean_wer": 0.1003
+    },
+    "ur": {
+     "count": 2,
+     "mean_cer": 0.2571,
+     "mean_wer": 0.8372
+    }
+   },
+   "results": [
+    {
+     "page_id": "ar_01",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.2567,
+     "wer": 0.5118,
+     "latency_s": 11.38,
+     "usage": {
+      "prompt_tokens": 1010,
+      "completion_tokens": 2536,
+      "total_tokens": 3546,
+      "cost": 0.00147973248,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 896,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00147973248,
+       "upstream_inference_prompt_cost": 1.899648e-05,
+       "upstream_inference_completions_cost": 0.001460736
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1723,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0008445640000000001,
+     "hypothesis": "إدارة الشؤون العربية\nArabic Department Of Dawateislami\n\nالحمدُ لِلّٰهِ رَبِّ العَالَمِينَ، وَالصَّلَاة وَالسَّلَام عَلَى سَيِّدِ الْمُرْسَلِينَ\nأَمَّا بَعْدُ! فَأَعُوذُ بِاللّٰهِ مِنَ الشَّيْطَانِ الرَّجِيمِ بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيمِ\nفِي حَالَةِ إِقَامَةِ دَوْرَةِ صِفَةِ صَلَاةِ الْجِنَازَةِ بِالْمَسْجِدِ، يُرْجَى تَلَقِّينَ\nالْمُشَارِكِينَ نِيَّةَ الِاعْتِكَافِ بِصَوْتٍ مُرْتَفِعٍ بِحَيْثُ يَرَوْنَ وَرَاءَهُ بِقَصْدِ\nالتَّعْلِيمِ وَالتَّذْكِيرِ: \"نَوَيْتُ سُنَّةَ الِاعْتِكَافِ\".\n\nفضل الصلاة على النبي ﷺ\n\nعَنْ سَيِّدِنَا عَبْدِ اللّٰهِ بْنِ مَسْعُودٍ رَضِيَ اللّٰهُ تَعَالَى عَنْهُ، أَنَّ رَسُولَ\nاللّٰهِ ﷺ قَالَ: «أَوْلَى النَّاسِ بِي يَوْمَ الْقِيَامَةِ أَكْثَرُهُمْ عَلَيَّ صَلَاةً»(١).\n\nصلوا على الحبيب! صل الله على سيدنا محمد\n\nعَنْ سَيِّدِنَا سَهْلِ بْنِ سَعْدٍ السَّاعِدِيِّ رَضِيَ اللّٰهُ تَعَالَى عَنْهُ قَالَ:\nقَالَ رَسُولُ اللّٰهِ ﷺ: «نِيَّةُ الْمُؤْمِنِ خَيْرٌ مِنْ عَمَلِهِ»(٢).\n\nأَيُّهَا الْأَحِبَّةُ! لَا تَنْسَوْا: كُلَّمَا زَادَتِ النِّيَّاتُ الْحَسَنَةُ زَادَ الْأَجْرُ\nنَوَيْتُ التَّعَلُّمَ وَالتَّعْلِيمَ الْإِفَادَةَ وَالِاسْتِفَادَةَ ابْتِغَاءَ وَجْهِ اللّٰهِ تَعَالَى\nوَثَوَابِهِ وَقُرْبِهِ، وَالْمُشَارَكَةَ فِي دَوْرَةِ صَلَاةِ الْجِنَازَةِ مِنْ بِدَايَتِهَا إِلَى\n\n(١) \"سنن الترمذي\"، كتاب الوتر، باب ما جاء في فضل الصلاة على النبي ﷺ،\n٢/٤٧، (٤٨٤).\n(٢) \"المعجم الكبير\"، من اسمه سهل بن سعد الساعدي، ٦/١٨٥، (٥٩٤٢).\n\n+92 311 6336937\narabic@dawateislami.net\nGlobal Islamic Centre, Faizan-e-Madinah,\nNear Capital Telephone Exchange, Main\nUniversity Road, Karachi, Pakistan.\nhttps://www.arabicdawateislami.net/"
+    },
+    {
+     "page_id": "ar_02",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.214,
+     "wer": 0.2377,
+     "latency_s": 4.301,
+     "usage": {
+      "prompt_tokens": 1010,
+      "completion_tokens": 732,
+      "total_tokens": 1742,
+      "cost": 0.00047256,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00047256,
+       "upstream_inference_prompt_cost": 0.0001212,
+       "upstream_inference_completions_cost": 0.00035136
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 387,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.000314188,
+     "hypothesis": "كتب السيرة والشمائل\n\nشرح\nالعلامة الزرقاني\nعلى\nمواهب اللدنية\nبالمنح المحمدية\nللإمام القسطلاني\nالمتوفى ٩٢٣هـ\nتقديم\nد. محمد عبد القادر عطا\nDKI\nدار الكتب العلمية\n\nوفاء الوفا\nبأخبار دار المصطفى\nتأليف\nالإمام نور الدين علي بن أحمد السمهوري الشافعي\nالمتوفى ٩١١هـ\nتحقيق\nد. محمد محيي الدين عبد الحميد\nدار الكتب العلمية\n\nيُعد هذا الكتاب أجمع وأوفى ما صنف في وصف المدينة المنورة على ساكنها أفضل وأتم التسليم، يتحدث عن أخبار المدينة المنورة، وكل ما يتعلق بهذه المدينة الجليلة وكل ما له صلة بمساكن الرسول ﷺ وأصحابه، ويبين الأحكام المتعلقة بها وغير ذلك.\n\nيعتبر كتاب شرح العلامة الزرقاني على المواهب اللدنية بالمنح المحمدية من الكتب الهامة للباحثين المهتمين بدراسة السيرة والهدي النبوي الشريف؛ حيث يدخل الكتاب في نطاق تخصص السيرة النبوية المطهرة والفروع ذات الصلة من فقه وحديث وعقيدة.\n\nللقراءة    للتحميل    للقراءة    للتحميل\n\nلقراءة المزيد من الكتب الإسلامية على موقعنا الرسمي\nاضغط هنا"
+    },
+    {
+     "page_id": "en_01",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.0074,
+     "wer": 0.0228,
+     "latency_s": 12.338,
+     "usage": {
+      "prompt_tokens": 1078,
+      "completion_tokens": 2989,
+      "total_tokens": 4067,
+      "cost": 0.00098441,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00098441,
+       "upstream_inference_prompt_cost": 0.000105644,
+       "upstream_inference_completions_cost": 0.000878766
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 2372,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0009844100000000002,
+     "hypothesis": "**Chapter.1 THE DIVINE PLANNING**\n\n**Centre of the whole world**\n\nThe Holy Prophet (S.A.W.W) was sent to the country “Arabia” which is in the midst of the whole\nworld. You can look at the map of the world .The country “Arabia” is situated at borders of the three\ncontinents; Africa, Europe, and Asia. The most heart -touching as compare to all is the “City of the Birth\nof the Holy Prophet (S.A.W.W) named as “Makkah “and in dictionary ‘naval of the earth’ is called\n“Makkah”and central bone marrow is also called “Makkah”.The well-known book of languages ‘Mufrdat\n“ tells that; Makkah is called Makkah as being present in the midst of the world. So, the voice rising from\nArabia has same speed and approach for whole the world and “Birth of the Holy Prophet (S.A.W.W)” in\nthe central city is “Divine Favor” (Allah’s Blessing) for His Prophet hood.\n\n**“Arabic” the Most Comprehensive Language of the World.**\n\nThe language of the Holy Prophet (S.A.W.W) is Arabic. The Arabic language is the most comprehensive\nlanguage. It can give all discourse in short words .For example, we say in Urdu;                                      Its\nEnglish translation “God is one.”In Arabic translation is;                        .It is point to be noted, the pairs of\nthree words have been used both in Urdu and English translation. In contrary to this, Arabic has the\nsame meaning in the two words. Let see another example:\n\nArabic:\n\nUrdu:\n\nEnglish: There is no God but Allah.\n\nThe advent of the Holy Prophet (S.A.W.W) in the centre of the world and then the comprehensive Arabic\nlanguage of the Holy Prophet (S.A.W.W) and the Holy Quran also give an empowerment to the Prophet\nhood of the Apostle of Allah.\n\n**Muhammad, Quran and Islam**\n\nThe name of our Holy Prophet (S.A.W.W) is “Muhammad”. The meaning of Muhammad is “The Name\nhaving the highest admiration “or the most laudable. This name represents that His Personality has the\ngreatest qualities and free from all defects and ambiguity. There is no such beautiful name for any\nApostle or any religious leader of the world. The name of the book revealed on Him is the Holy Quran.\nThe meaning of the Holy Quran is “the Book having large number of readers .You can observe through\nvisiting the whole world. Undoubtedly, the Holy Quran has been recited with original text (words) and\nhas the largest numbers of readers than all other books.\n\nHowever, it is impossible to count the number of persons committed the Holy Quran to their memory.\nNumerous interpretations and exegeses (Tafaseer) of the Holy Quran have been written. The Holy"
+    },
+    {
+     "page_id": "en_02",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.0048,
+     "wer": 0.0159,
+     "latency_s": 10.878,
+     "usage": {
+      "prompt_tokens": 1078,
+      "completion_tokens": 2596,
+      "total_tokens": 3674,
+      "cost": 0.000868868,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.000868868,
+       "upstream_inference_prompt_cost": 0.000105644,
+       "upstream_inference_completions_cost": 0.000763224
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1938,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0008688680000000001,
+     "hypothesis": "Quran has been taught at every place and every institution. The name of our religion is Islam. The\nmeaning of Islam is “to accept”, “to acknowledge”. It means, one who accepts, the ways of Islam are\nopen for entrance. The word Islam has no smell for any personality, nation, territory and short time .The\nnames of other religions show their attachment for any person or any territory or limitation for any\nnation. In opposite to this, Islam is Universal and religion of all mankind. Therefore, God Says in the Holy\nQuran; “Say you, “O mankind,” I am Messenger to you all from Allah.”(A-Raf 7:158)\n\n**Chapter.2 Perfections and Miracles**\n\n**(1).The Purpose of Human’s Life**\n\nThe life of a Muslim is not aimless like common people, so Islam tells what is the aim of life? The Holy\nQuran describes;\n\n“And I have created the jinn and the men only for this that they may worship Me” (Al-Zariyat: 56)\n\nAt another place Quran narrates:\n\n“Undoubtedly, We created man from mingled sperm drop that We might try him, so We made him\nhearing seeing.”(Ad-Dahr: 2)\n\nThe Holy Quran has explained that purpose of man’s life is not only to eat bread or to give birth of\nchildren. The main purpose is to keep the character and personality traits at right angle. One dog\nquarrels with another for bread and sexual intercourse is also done by a pig, then what is the reason of\nman’s superiority over all of these? This is the point of difference which has caused devastation for non-\nMuslim as they are unable to understand the differentiation. Illegal sexual intercourse has made the\nyouth impotent and they are ineffective for marriage. The young generation has been entrapped by\nAIDS and various kinds of diseases .The group of these youngsters are insecure except the shelter of\nIslam. Our Holy Prophet (S.A.W.W) Said;\n\n“Hence, the person who would guarantee me about the thing between two jaws and about the thing\nbetween two legs, I guarantee him of paradise (Jannah). (Bukhari: 6474)”\n\nBe attentive! The words of this tradition (hadit) have so meaningful expression with respect to the\nmorality building of mankind. The thing between two jaws mean tongue’s proper use which is related to\nthe rights of people and thing between two legs mean private part (Sharam gah) which is related to the\nRights of the God. It has been cured for the most dangerous disease of the world in brevity (in short\nwords). Once, it was questioned from the Holy Prophet (S.A.W.W): Who is the most sensible and careful\nperson? Said;\n\n“One who mostly remembers the death than that of others and be fully prepared for death before its\ntime. Those people (Such people) are the most wise, have earned grace of the world and marvelous\nachievement for the Day of Resurrection “(Al-Mojam-al –Aust, Lil- Tibrani No: 6488)"
+    },
+    {
+     "page_id": "hi_01",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.0509,
+     "wer": 0.1062,
+     "latency_s": 7.102,
+     "usage": {
+      "prompt_tokens": 874,
+      "completion_tokens": 1731,
+      "total_tokens": 2605,
+      "cost": 0.00093576,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00093576,
+       "upstream_inference_prompt_cost": 0.00010488,
+       "upstream_inference_completions_cost": 0.00083088
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1236,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.000594566,
+     "hypothesis": "2\n\nकटरा कोतवाली के पीछे, मुहम्मदी गली\nमिर्जापुर - 231001 (यूपी0)\nमो0 - 9919737053\nमउपरसूरेपंसाबपतमेमंतबी01/ लौववण्णवउ\n-:बिस्मिल्लाहिर्रहमानिर्रहीम:-\n\nहमारे इस 'किताब' का मकसद सिर्फ और सिर्फ ये है\nकि लोग ''शिर्क-ओ-बिदअत'' को छोड़कर सिर्फ एक\nअल्लाह की इबादत और एक रसूल (सल्लल्लाहु अलैहि\nवसल्लम) की इताअत पर लग जायें। तक्लीद छोड़कर\n''इत्तिबाअ-ए-सुन्नत'' को लाजिम पकड़ लें और\nअपनी निजात सिर्फ और सिर्फ पैगम्बर-ए-इस्लाम\nहजरत मुहम्मद (सल्लल्लाहु अलैहि वसल्लम) की पैरवी\nकरने में ही समझें।\n\nइसके लिए हम कुरआन-ओ-हदीस की\nरोशनी में आम-ओ-खास सभी लोगों तक हिन्दी में\nअलग-अलग मसाएल पर किताबें लिखकर पहुँचा रहे\nहैं और अल्लाह तआला का बहुत-बहुत\nशुक्र-ओ-एहसान है कि बड़ी तेजी से लोगों में\nइस्लाह हो रहा है और लोग ''शिर्क-ओ-बिदअत'' को\n\nबहिश्ती जेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "hi_02",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.0254,
+     "wer": 0.0944,
+     "latency_s": 4.977,
+     "usage": {
+      "prompt_tokens": 874,
+      "completion_tokens": 1469,
+      "total_tokens": 2343,
+      "cost": 0.0007425,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0007425,
+       "upstream_inference_prompt_cost": 9.614e-05,
+       "upstream_inference_completions_cost": 0.00064636
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 921,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0005175380000000001,
+     "hypothesis": "3\nछोड़कर “तौहीद-ओ-सुन्नत” को अपना रहे हैं और\nहमारे काफिले में भी शामिल हो रहे हैं।\n\nकुछ लोगों को शिकायत रहती है कि मैं\nकहीं-कहीं सख़्त अल्फ़ाज़ लिख देता हूँ जो उन्हें बुरा\nलगता है तो मैं आपको बता दूँ कि वो अल्फ़ाज़ मैं\nआम लोगों के लिये नहीं बल्कि ख़ास तौर से उन\nबिद्अती और मुक़ल्लिद पेट के पुजारी मौलवियों व\nहठधर्मी लोगों के लिये लिखता हूँ जो कि सिर्फ़ अपना\nजहन्नम भरने के लिये लोगों को अल्लाह के सीधी\nराह से रोकते हैं और नादान लोगों ने उन्हें अपना\n‘रब’ बना लिया है और वो भी हम उन्हें गाली नहीं\nदेते हैं सिर्फ़ इतना कहते हैं कि अगर वाकई वो सच्चे\nहैं और नबी (सल्लल्लाहु अलैहि वसल्लम) को मानने वाले हैं तो\nआयें हमारे सामने और अपना अक़ीदा\nक़ुरआन-ओ-सुन्नत से साबित करें। अगर वो सच्चे हैं\nतो क्यों नहीं सामने आते? सिर्फ़ मुझे जाहिल- पागल\nकहकर क्यूँ टाल देते हैं?\n\nआज मैं ऐसी किताब के मसाएल से आपको\nतआरुफ़ कराने जा रहा हूँ जिसे आज काफ़ी लोगों ने\nबहिश्ती जेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "ur_01",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.2305,
+     "wer": 0.8333,
+     "latency_s": 7.773,
+     "usage": {
+      "prompt_tokens": 1010,
+      "completion_tokens": 1734,
+      "total_tokens": 2744,
+      "cost": 0.00052360224,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 896,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00052360224,
+       "upstream_inference_prompt_cost": 1.380624e-05,
+       "upstream_inference_completions_cost": 0.000509796
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1214,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0006087760000000001,
+     "hypothesis": "08\n\nہیں جیسے ہندو لوگ بتوں کو پوجتے ہیں یا جو لوگ اللہ کیلئے اولاد مانتے ہیں جیسے عیسائی حضرت عیسیٰ\nکو اللہ کا بیٹا بتاتے ہیں، ایسے لوگ مشرک ہیں۔ جو لوگ دل سے مسلمان نہیں صرف ظاہری طور پر\nکہہ دیتے ہیں کہ ہم مسلمان ہیں ایسے لوگوں کو منافق کہتے ہیں۔ کافر مشرک اور منافق کی کبھی\nبخشش نہ ہوگی اور یہ لوگ ہمیشہ دوزخ کے عذاب میں رہیں گے۔ (اللہ ہم سب کو پناہ دے)\n\n﴿ طہارت کا بیان ﴾\n\nطہارت یعنی پاکی کا اسلام میں بڑا دخل ہے۔ قرآن شریف میں ارشاد ہے۔\n\nاِنَّ اللّٰهَ يُحِبُّ التَّوَّابِيْنَ وَيُحِبُّ الْمُتَطَهِّرِيْنَ\n\nیعنی یقین جانو کہ اللہ تعالیٰ خوب توبہ کرنے والوں کو اور اچھی طرح پاکی حاصل کرنے والوں کو\nدوست رکھتا ہے۔\n\nنماز صحیح ہونے کیلئے بدن، کپڑے اور جائے نماز کا پاک ہونا اور باوضو ہونا شرط ہے۔\n\nحدیث: فرمایا آقا ﷺ نے کہ کوئی نماز بغیر پاکی کے قبول نہیں ہوتی اور کوئی\nصدقہ حرام مال سے قبول نہیں ہوتا۔\n\nوضو کے فرائض:\n\nوضو میں چار فرض ہیں۔\n\n۱۔ پیشانی کے بالوں سے لے کر ٹھوڑی کے نیچے اور دونوں کانوں کی لو تک منہ دھونا۔\n۲۔ دونوں ہاتھ کہنیوں سمیت دھونا۔"
+    },
+    {
+     "page_id": "ur_02",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.2838,
+     "wer": 0.841,
+     "latency_s": 9.886,
+     "usage": {
+      "prompt_tokens": 1010,
+      "completion_tokens": 2610,
+      "total_tokens": 3620,
+      "cost": 0.00085875,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00085875,
+       "upstream_inference_prompt_cost": 7.575e-05,
+       "upstream_inference_completions_cost": 0.000783
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 2071,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0008663200000000002,
+     "hypothesis": "12\n\n☆ پھر کہنیوں سمیت دونوں ہاتھ دھوؤ۔ پہلے دایاں ہاتھ تین بار پھر بایاں ہاتھ تین بار دھوؤ۔\n☆ پھر دونوں ہاتھ پانی سے تر کر کے یعنی بھگو کر مسح کرو۔ سر کا مسح اس طرح کرو کہ\nدونوں ہاتھ پانی سے تر کر کے دائیں ہاتھ اور بائیں ہاتھ کی انگلیاں برابر ملا کر پیشانی\nکے بالوں پر رکھ کر گردی تک لے جاؤ۔ پھر گردی سے دونوں ہاتھوں کی ہتھیلیوں کو\nکانوں کے پاس سے گزرتے کانوں کے دونوں سوراخوں میں شہادت کی انگلیاں\nداخل کرو اور انگوٹھوں سے کانوں کی پشت کا مسح کرو اور انگلیوں کی پشت سے گردن کا\nمسح کرو۔\n\n☆ پھر تین مرتبہ دونوں پاؤں ٹخنوں سمیت دھوؤ۔ پہلے دایاں پاؤں پھر بایاں پاؤں\nدھوؤ۔\n\nوضو سے فارغ ہو کر یہ دعا پڑھو:\n\nاَشْهَدُ اَنْ لَا اِلٰهَ اِلَّا اللّٰهُ وَحْدَهُ لَا شَرِيْكَ لَهُ وَ اَشْهَدُ اَنَّ مُحَمَّدًا عَبْدُهُ وَ رَسُوْلُهُ\nاللّٰهُمَّ اجْعَلْنِيْ مِنَ التَّوَّابِيْنَ وَ اجْعَلْنِيْ مِنَ الْمُتَطَهِّرِيْنَ\n\nترجمہ : میں گواہی دیتا ہوں کہ اللہ کے سوا کوئی معبود نہیں وہ تنہا ہے اس کا کوئی شریک نہیں اور\nگواہی دیتا ہوں کہ حضرت محمد ﷺ اسکے بندے اور رسول ہیں۔ اے اللہ تو مجھے خوب زیادہ توبہ\nکرنے والوں میں اور خوب زیادہ پاکی حاصل کرنے والوں میں شامل فرما دے۔"
+    }
+   ]
+  },
+  {
+   "model": "qwen/qwen3-vl-235b-a22b-instruct",
+   "price_per_million": {
+    "prompt": 0.21,
+    "completion": 1.9
+   },
+   "pages_ok": 8,
+   "errors": 0,
+   "mean_cer": 0.2464,
+   "mean_wer": 0.3961,
+   "avg_cost_per_page": 0.002291,
+   "total_cost_usd": 0.018328,
+   "latency_p50_s": 12.562,
+   "latency_p95_s": 15.11,
+   "per_lang": {
+    "ar": {
+     "count": 2,
+     "mean_cer": 0.3434,
+     "mean_wer": 0.5192
+    },
+    "en": {
+     "count": 2,
+     "mean_cer": 0.0061,
+     "mean_wer": 0.0177
+    },
+    "hi": {
+     "count": 2,
+     "mean_cer": 0.032,
+     "mean_wer": 0.1296
+    },
+    "ur": {
+     "count": 2,
+     "mean_cer": 0.6042,
+     "mean_wer": 0.9179
+    }
+   },
+   "results": [
+    {
+     "page_id": "ar_01",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.2548,
+     "wer": 0.5121,
+     "latency_s": 12.347,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 504,
+      "total_tokens": 2010,
+      "cost": 0.00127386,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 0,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00127386,
+       "upstream_inference_prompt_cost": 0.00031626,
+       "upstream_inference_completions_cost": 0.0009576
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.00127386,
+     "hypothesis": "الحمد لله رب العالمين، والصلاة والسلام على سيد المرسلين\nأما بعد؛ فأعوذ بالله من الشيطان الرجيم بسم الله الرحمن الرحيم\nفي حالة إقامة دورة صفة صلاة الجنازة بالمسجد، يرجى تلقين\nالمشاركين نية الاعتكاف بصوت مرتفع بحيث يردون وراءه بقصد\nالتعليم والتذكير: \"نويت سنة الاعتكاف\".\n\nفضل الصلاة على النبي ﷺ\n\nعن سيدنا عبد الله بن مسعود رضي الله تعالى عنه، أن رسولَ\nالله ﷺ قال: «أوَّلُ النَّاسِ في يَوْمِ القيامةِ أَكْثَرُهُمْ عَلَيْ صَلَاةً»(١).\nصلوا على سيدنا محمد صلوا على الحبيب!\n\nعن سيدنا سهل بن سعد الساعدي رضي الله تعالى عنه قال:\nقال رسول الله ﷺ: «نِيَّةُ الْمُؤْمِنِ خَيْرٌ مِنْ عَمَلِهِ»(٢).\nأيها الأحبة! لا تنسوا: كلما زادت النيات الحسنة زاد الأجر.\nنويت التعلم والتعليم والإفادة والاستفادة ابتغاء وجه الله تعالى\nوثوابه وقربه، والمشاركة في دورة صلاة الجنازة من بدايتها إلى\n\n(١) \"سنن الترمذي\"، كتاب الوتر، باب ما جاء في فضل الصلاة على النبي ﷺ،\n٢/٢٧، (٤٨٤).\n(٢) \"المعجم الكبير\"، من اسمه سهل بن سعد الساعدي، ٦/١٨٥، (٥٩٤٢).\n\n+92 311 6336937\narabic@dawateislami.net\nGlobal Islamic Centre, Faizan-e-Madina,\nNear Capital Telephone Exchange, Main\nUniversity Road, Karachi, Pakistan.\nhttps://www.arabicdawateislami.net/"
+    },
+    {
+     "page_id": "ar_02",
+     "lang": "ar",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.4319,
+     "wer": 0.5263,
+     "latency_s": 10.265,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 319,
+      "total_tokens": 1825,
+      "cost": 0.00090828,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 128,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00090828,
+       "upstream_inference_prompt_cost": 0.00030218,
+       "upstream_inference_completions_cost": 0.0006061
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0009223600000000001,
+     "hypothesis": "كتب السيرة والشمائل\n\nشرح العلامَة الزرقاني\nالموَاهب اللدنية\nبالمِنح المحمدية\nللإمام الشَّاطبي\nمُحقَّق بتحقيقٍ مُوسَّعٍ\nDKI\n\nوفاء الوفا\nبأخبار دار المصطفى\nتأليف\nالشيخ عبد الرحمن بن محمد بن حسن بن عبد الله\nالشَّهْرِزُورِيّ\nمُحقَّق بتحقيقٍ مُوسَّعٍ\nدار الكتب العلمية\n\nيعتبر كتاب شرح العلامة الزرقاني على الموَاهب اللدنية بالمِنح المحمدية من الكتب الهامة للباحثين المهتمين بدراسة السيرة والهدي النبوي الشريف؛ حيث يدخل الكتاب في نطاق تخصص السيرة النبوية المطهرة والفروع ذات الصلة من فقه وحديث وعقيدة.\n\nيُعدّ هذا الكتاب أجمع وأوفى ما صُنف في وصف المدينة المنورة على ساكنها أفضل وأتم التسليم، يتحدث عن أخبار المدينة المنورة، وكل ما يتعلق بهذه المدينة الجليلة وكل ما له صلة بمساكن الرسول ﷺ وأصحابه، ويبين الأحكام المتعلقة بها وغير ذلك.\n\nلقراءة المزيد من الكتب الإسلامية على موقعنا الرسمي\nاضغط هنا"
+    },
+    {
+     "page_id": "en_01",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.0074,
+     "wer": 0.0195,
+     "latency_s": 11.633,
+     "usage": {
+      "prompt_tokens": 1638,
+      "completion_tokens": 586,
+      "total_tokens": 2224,
+      "cost": 0.0014433,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 128,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0014433,
+       "upstream_inference_prompt_cost": 0.0003299,
+       "upstream_inference_completions_cost": 0.0011134
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0014573799999999999,
+     "hypothesis": "Chapter.1 THE DIVINE PLANNING\n\nCentre of the whole world\n\nThe Holy Prophet (S.A.W.W) was sent to the country “Arabia” which is in the midst of the whole world. You can look at the map of the world. The country “Arabia” is situated at borders of the three continents; Africa, Europe, and Asia. The most heart-touching as compare to all is the “City of the Birth of the Holy Prophet (S.A.W.W) named as “Makkah “and in dictionary ‘naval of the earth’ is called “Makkah” and central bone marrow is also called “Makkah”. The well-known book of languages ‘Mufrdat” tells that; Makkah is called Makkah as being present in the midst of the world. So, the voice rising from Arabia has same speed and approach for whole the world and “Birth of the Holy Prophet (S.A.W.W)” in the central city is “Divine Favor” (Allah’s Blessing) for His Prophet hood.\n\n“Arabic” the Most Comprehensive Language of the World.\n\nThe language of the Holy Prophet (S.A.W.W) is Arabic. The Arabic language is the most comprehensive language. It can give all discourse in short words. For example, we say in Urdu; Its English translation “God is one.” In Arabic translation is; . It is point to be noted, the pairs of three words have been used both in Urdu and English translation. In contrary to this, Arabic has the same meaning in the two words. Let see another example:\n\nArabic:\n\nUrdu:\n\nEnglish: There is no God but Allah.\n\nThe advent of the Holy Prophet (S.A.W.W) in the centre of the world and then the comprehensive Arabic language of the Holy Prophet (S.A.W.W) and the Holy Quran also give an empowerment to the Prophet hood of the Apostle of Allah.\n\nMuhammad, Quran and Islam\n\nThe name of our Holy Prophet (S.AW.W) is “Muhammad”. The meaning of Muhammad is “The Name having the highest admiration “or the most laudable. This name represents that His Personality has the greatest qualities and free from all defects and ambiguity. There is no such beautiful name for any Apostle or any religious leader of the world. The name of the book revealed on Him is the Holy Quran. The meaning of the Holy Quran is “the Book having large number of readers. You can observe through visiting the whole world. Undoubtedly, the Holy Quran has been recited with original text (words) and has the largest numbers of readers than all other books.\n\nHowever, it is impossible to count the number of persons committed the Holy Quran to their memory. Numerous interpretations and exegeses (Tafaseer) of the Holy Quran have been written. The Holy"
+    },
+    {
+     "page_id": "en_02",
+     "lang": "en",
+     "reference_quality": "text_layer",
+     "ok": true,
+     "cer": 0.0048,
+     "wer": 0.0159,
+     "latency_s": 12.778,
+     "usage": {
+      "prompt_tokens": 1638,
+      "completion_tokens": 631,
+      "total_tokens": 2269,
+      "cost": 0.0015288,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 128,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.0015288,
+       "upstream_inference_prompt_cost": 0.0003299,
+       "upstream_inference_completions_cost": 0.0011989
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.00154288,
+     "hypothesis": "Quran has been taught at every place and every institution. The name of our religion is Islam. The meaning of Islam is “to accept”, “to acknowledge”. It means, one who accepts, the ways of Islam are open for entrance. The word Islam has no smell for any personality, nation, territory and short time. The names of other religions show their attachment for any person or any territory or limitation for any nation. In opposite to this, Islam is Universal and religion of all mankind. Therefore, God Says in the Holy Quran; “Say you, “O mankind,” I am Messenger to you all from Allah.” (A-Raf 7:158)\n\nChapter.2 Perfections and Miracles\n\n(1).The Purpose of Human’s Life\n\nThe life of a Muslim is not aimless like common people, so Islam tells what is the aim of life? The Holy Quran describes;\n\n“And I have created the jinn and the men only for this that they may worship Me” (Al-Zariyat: 56)\n\nAt another place Quran narrates:\n\n“Undoubtedly, We created man from mingled sperm drop that We might try him, so We made him hearing seeing.” (Ad-Dahr: 2)\n\nThe Holy Quran has explained that purpose of man’s life is not only to eat bread or to give birth of children. The main purpose is to keep the character and personality traits at right angle. One dog quarrels with another for bread and sexual intercourse is also done by a pig, then what is the reason of man’s superiority over all of these? This is the point of difference which has caused devastation for non-Muslim as they are unable to understand the differentiation. Illegal sexual intercourse has made the youth impotent and they are ineffective for marriage. The young generation has been entrapped by AIDS and various kinds of diseases. The group of these youngsters are insecure except the shelter of Islam. Our Holy Prophet (S.A.W.W) Said;\n\n“Hence, the person who would guarantee me about the thing between two jaws and about the thing between two legs, I guarantee him of paradise (Jannah). (Bukhari: 6474)”\n\nBe attentive! The words of this tradition (hadit) have so meaningful expression with respect to the morality building of mankind. The thing between two jaws mean tongue’s proper use which is related to the rights of people and thing between two legs mean private part (Sharam gah) which is related to the Rights of the God. It has been cured for the most dangerous disease of the world in brevity (in short words). Once, it was questioned from the Holy Prophet (S.A.W.W): Who is the most sensible and careful person? Said;\n\n“One who mostly remembers the death than that of others and be fully prepared for death before its time. Those people (Such people) are the most wise, have earned grace of the world and marvelous achievement for the Day of Resurrection “(Al-Mojam-al –Aust, Lil- Tibrani No: 6488)"
+    },
+    {
+     "page_id": "hi_01",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.0401,
+     "wer": 0.1648,
+     "latency_s": 13.959,
+     "usage": {
+      "prompt_tokens": 1286,
+      "completion_tokens": 713,
+      "total_tokens": 1999,
+      "cost": 0.00161068,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 128,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00161068,
+       "upstream_inference_prompt_cost": 0.00025598,
+       "upstream_inference_completions_cost": 0.0013547
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0016247600000000003,
+     "hypothesis": "2\nकटरा कोतवाली के पीछे, मुहम्मदी गली\nमिर्जापुर – 231001 (यू0पी0)\nमो0 – 9919737053\nमउपसरूपेसंउपबतमेमंतबी01 / लीववण्बवउ\n—:बिस्मिल्लाहिर्रहमानिर्रहीम:—\n\nहमारे इस ‘किताब’ का मक़सद सिर्फ़ और सिर्फ़ ये है\nकि लोग “शिर्क—ओ—बिदअत” को छोड़कर सिर्फ़ एक\nअल्लाह की इबादत और एक रसूल (सल्लल्लाहु अलैहि\nवसल्लम) की इताअत पर लग जायें। तक़लीद छोड़कर\n“इत्तिबाअ—ए—सुन्नत” को लाज़िम पकड़ लें और\nअपनी निजात सिर्फ़ और सिर्फ़ पैग़म्बर—ए—इस्लाम\nहज़रत मुहम्मद (सल्लल्लाहु अलैहि वसल्लम) की पैरवी\nकरने में ही समझें।\n\nइसके लिए हम कुरआन—ओ—हदीस की\nरोशनी में आम—ओ—ख़ास सभी लोगों तक हिन्दी में\nअलग—अलग मसाएल पर किताबें लिखकर पहुँचा रहे\nहैं और अल्लाह तआला का बहुत—बहुत\nशुक्र—ओ—एहसान है कि बड़ी तेज़ी से लोगों में\nइस्लाह हो रहा है और लोग “शिर्क—ओ—बिदअत” को\n\nबहिश्ती ज़ेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "hi_02",
+     "lang": "hi",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.0239,
+     "wer": 0.0944,
+     "latency_s": 15.11,
+     "usage": {
+      "prompt_tokens": 1286,
+      "completion_tokens": 833,
+      "total_tokens": 2119,
+      "cost": 0.00183868,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 128,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00183868,
+       "upstream_inference_prompt_cost": 0.00025598,
+       "upstream_inference_completions_cost": 0.0015827
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.0018527599999999997,
+     "hypothesis": "3\nछोड़कर “तौहीद—ओ—सुन्नत” को अपना रहे हैं और\nहमारे काफिले में भी शामिल हो रहे हैं।\nकुछ लोगों को शिकायत रहती है कि मैं\nकहीं—कहीं सख़्त अल्फ़ाज़ लिख देता हूँ जो उन्हें बुरा\nलगता है तो मैं आपको बता दूँ कि वो अल्फ़ाज़ मैं\nआम लोगों के लिये नहीं बल्कि ख़ास तौर से उन\nबिदअती और मुक़ल्लिद पेट के पुजारी मौलवियों व\nहठधर्मी लोगों के लिये लिखता हूँ जो कि सिर्फ़ अपना\nजहन्नम भरने के लिये लोगों को अल्लाह के सीधी\nराह से रोकते हैं और नादान लोगों ने उन्हें अपना\n‘रब’ बना लिया है और वो भी हम उन्हें गाली नहीं\nदेते हैं सिर्फ़ इतना कहते हैं कि अगर वाकई वो सच्चे\nहैं और नबी (सल्लल्लाहु अलैहि वसल्लम) को मानने वाले हैं तो\nआयें हमारे सामने और अपना अक़ीदा\nकुरआन—ओ—सुन्नत से साबित करें। अगर वो सच्चे हैं\nतो क्यों नहीं सामने आते? सिर्फ़ मुझे जाहिल— पागल\nकहकर क्यूँ टाल देते हैं?\nआज मैं ऐसी किताब के मसाएल से आपको\nताअर्रुफ कराने जा रहा हूँ जिसे आज काफी लोगों ने\nबहिश्ती ज़ेवर का ऑपरेशन"
+    },
+    {
+     "page_id": "ur_01",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.2653,
+     "wer": 0.8394,
+     "latency_s": 11.01,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 652,
+      "total_tokens": 2158,
+      "cost": 0.00154098,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 128,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00154098,
+       "upstream_inference_prompt_cost": 0.00030218,
+       "upstream_inference_completions_cost": 0.0012388
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.00155506,
+     "hypothesis": "08\n\nجیسے ہندو لوگ بتوں کو پوجتے ہیں یا جو لوگ اللہ کیلئے اولاد مانتے ہیں جیسے عیسائی حضرت عیسیٰ کو اللہ کا بیٹا بتاتے ہیں، ایسے لوگ مشرک ہیں – جو لوگ دل سے مسلمان نہیں صرف ظاہری طور پر کہہ دیتے ہیں کہ ہم مسلمان ہیں ایسے لوگوں کو منافق کہتے ہیں – کا فر مشرک اور منافق کی کچھی بحثش نہ ہوگی اور پیلوگ ہمیشہ دوزخ کے عذاب میں رہیں گے – (اللہ ہم سب کو پناہ دے)\n\nطہارت کا بیان\n\nطہارت لینی پانی کا اسلام میں بڑا اہم اہل ہے – قرآن شریف میں ارشاد ہے –\nإِنَّ اللَّهَ يُحِبُّ التَّوَّابِينَ وَ يُحِبُّ الْمُتَطَهِّرِينَ\nلینی اللہ تعالیٰ خوب تو بہ کرنے والوں کو اور اچھی طرح پانی کی حاصل کرنے والوں کو دوست رکھتا ہے –\nنماز صحیح ہونے کیلئے بدن، پیرے اور جاۓ نماز کا پاک ہونا اور باوضو ہونا شرط ہے –\nحدیث: فرمایا آقا نے دو جہاں علیہ السلام نے کہ کوئی نماز بغیر پانی کے قبول نہیں ہوتی اور کوئی صدقہ حرام مال سے قبول نہیں ہوتا –\nوضو کے فرائض:\nوضو میں چار فرض ہیں –\n۱- پیشانی کے بالوں سے لے کر چہرہ میں کے نیچے اور دو نوں کانوں کی لوک مزدوجوں –\n۲- دو نوں باہو کھنڈوں سمیت دھونا –"
+    },
+    {
+     "page_id": "ur_02",
+     "lang": "ur",
+     "reference_quality": "silver_ocr",
+     "ok": true,
+     "cer": 0.9432,
+     "wer": 0.9964,
+     "latency_s": 63.892,
+     "usage": {
+      "prompt_tokens": 1506,
+      "completion_tokens": 4096,
+      "total_tokens": 5602,
+      "cost": 0.00808458,
+      "is_byok": false,
+      "prompt_tokens_details": {
+       "cached_tokens": 128,
+       "cache_write_tokens": 0,
+       "audio_tokens": 0,
+       "video_tokens": 0
+      },
+      "cost_details": {
+       "upstream_inference_cost": 0.00808458,
+       "upstream_inference_prompt_cost": 0.00030218,
+       "upstream_inference_completions_cost": 0.0077824
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "image_tokens": 0,
+       "audio_tokens": 0
+      }
+     },
+     "cost_usd": 0.008098659999999999,
+     "hypothesis": "12\n\nپھر کہنیوں سے سمت دوڑو اور باتھ دوڑو۔ پیلے داہنے پا تھ میں بار پھر باباں پا تھ میں بار دوڑو۔\nپھر دوڑو اور باتھ پائی سے ترکر کے لیجئے بچھو کر سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا سر کا"
+    }
+   ]
+  }
+ ],
+ "pareto_frontier": [
+  "deepseek/deepseek-v4.1-flash-1017"
+ ],
+ "selection": {
+  "top_two": [
+   "deepseek/deepseek-v4.1-flash-1017",
+   "deepseek/deepseek-v4.1-flash-1214"
+  ],
+  "quality_leader": "deepseek/deepseek-v4.1-flash-1017",
+  "pareto_cheapest": "deepseek/deepseek-v4.1-flash-1214",
+  "pareto_frontier": [
+   "deepseek/deepseek-v4.1-flash-1017"
+  ]
+ }
+}
