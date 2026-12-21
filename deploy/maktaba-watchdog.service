@@ -1,0 +1,12 @@
+[Unit]
+Description=Al-Maktaba self-healing watchdog (restart failed catalog/queue services)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/maktaba_watchdog.py --quiet
+TimeoutStartSec=90

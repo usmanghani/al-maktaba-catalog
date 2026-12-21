@@ -112,6 +112,21 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(stats["latency_seconds"]["done_end_to_end"]["count"], 1)
         self.assertEqual(stats["workers"]["active"], 1)
 
+    def test_task_type_payload_and_per_type_stats(self):
+        n = self._enqueue([{
+            "lang": "*", "book_id": "__discover__:openiti", "source": "openiti",
+            "fann": "discovery", "task_type": "discover", "payload": {"source_id": "openiti"},
+            "priority": 2000,
+        }])
+        self.assertEqual(n, 1)
+        task = claim_task(self.con, "w1", lease_seconds=30, max_per_source=2, now=time.time())
+        self.assertEqual(task["task_type"], "discover")
+        self.assertEqual(task["payload"], '{"source_id": "openiti"}')
+        complete_task(self.con, task["id"], "w1", "done", "discovered:openiti")
+        stats = queue_stats(self.con, now=time.time() + 1)
+        self.assertEqual(stats["per_type"]["discover"]["done"], 1)
+        self.assertIn('maktaba_queue_type_tasks{type="discover",status="done"} 1', prometheus_lines(stats))
+
     def test_stats_empty_and_missing_db_readonly(self):
         stats = queue_stats(self.con)
         self.assertEqual(stats["queue_depth"], 0)

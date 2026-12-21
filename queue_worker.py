@@ -106,6 +106,7 @@ def main(argv: Optional[list] = None) -> int:
     parser.add_argument("--lease-seconds", type=int, default=300)
     parser.add_argument("--heartbeat-seconds", type=float, default=30.0)
     parser.add_argument("--max-per-source", type=int, default=2)
+    parser.add_argument("--max-per-source-archive", type=int, default=6)
     parser.add_argument("--poll-seconds", type=float, default=1.0)
     args = parser.parse_args(argv)
 
@@ -159,7 +160,10 @@ def main(argv: Optional[list] = None) -> int:
     try:
         while not STOP.is_set():
             try:
-                task = claim_task(qcon, WORKER_ID, args.lease_seconds, args.max_per_source)
+                task = claim_task(
+                    qcon, WORKER_ID, args.lease_seconds, args.max_per_source,
+                    source_limits={"archive": args.max_per_source_archive},
+                )
             except sqlite3.OperationalError as exc:
                 log(f"CLAIM busy/error: {exc}")
                 STOP.wait(2.0)
@@ -193,34 +197,43 @@ def main(argv: Optional[list] = None) -> int:
             retry_error: Optional[str] = None
             result_text = ""
             try:
-                cand = fetch_catalog_row(cat_con, task["lang"], task["book_id"])
-                if cand is None:
-                    result_text = "skip:catalog_missing"
-                    complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
-                    inc_skipped = 1
-                    log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
+                if (task.get("task_type") or "book") == "discover":
+                    from maktaba.discovery import run_discovery
+                    source = task.get("source") or ""
+                    res = run_discovery(source, args.bucket, args.profile, worker_work_dir)
+                    result_text = res
+                    complete_task(qcon, task_id, WORKER_ID, "done", result_text)
+                    inc_done = 1
+                    log(f"DONE task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
                 else:
-                    res = ingest_one(
-                        cand, lib_con, args.bucket, args.profile, max_bytes,
-                        args.min_text_chars, worker_work_dir, False,
-                    )
-                    if res.startswith("ingested"):
-                        result_text = res
-                        complete_task(qcon, task_id, WORKER_ID, "done", result_text)
-                        inc_done = 1
-                        log(f"DONE task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
-                    elif res == "exists":
-                        result_text = "skip:exists"
+                    cand = fetch_catalog_row(cat_con, task["lang"], task["book_id"])
+                    if cand is None:
+                        result_text = "skip:catalog_missing"
                         complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
                         inc_skipped = 1
                         log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
-                    elif "download_error" in res:
-                        retry_error = res
                     else:
-                        result_text = res
-                        complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
-                        inc_skipped = 1
-                        log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
+                        res = ingest_one(
+                            cand, lib_con, args.bucket, args.profile, max_bytes,
+                            args.min_text_chars, worker_work_dir, False,
+                        )
+                        if res.startswith("ingested"):
+                            result_text = res
+                            complete_task(qcon, task_id, WORKER_ID, "done", result_text)
+                            inc_done = 1
+                            log(f"DONE task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
+                        elif res == "exists":
+                            result_text = "skip:exists"
+                            complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
+                            inc_skipped = 1
+                            log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
+                        elif "download_error" in res:
+                            retry_error = res
+                        else:
+                            result_text = res
+                            complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
+                            inc_skipped = 1
+                            log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
             except Exception as exc:
                 retry_error = f"{type(exc).__name__}: {exc}"
             if retry_error:

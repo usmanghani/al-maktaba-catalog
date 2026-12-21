@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import signal
 import sqlite3
 import sys
@@ -72,6 +73,26 @@ def skip_sources_from_registry(reg: Dict[str, Any]) -> Set[str]:
     return skip
 
 
+def seed_discovery_tasks(qcon: sqlite3.Connection, reg: Dict[str, Any]) -> int:
+    """Create one durable discovery task for each planned external source in sources.json."""
+    rows = []
+    for entry in reg.get("sources", []):
+        sid = entry.get("id")
+        if not sid or entry.get("status") != "planned":
+            continue
+        rows.append({
+            "lang": "*",
+            "book_id": f"__discover__:{sid}",
+            "source": sid,
+            "fann": "discovery",
+            "priority": 2000 + int(entry.get("queue_priority") or 0),
+            "task_type": "discover",
+            "payload": {"source_id": sid},
+            "max_attempts": 3,
+        })
+    return enqueue_tasks(qcon, rows)
+
+
 def build_sql(langs: List[str], skip: Set[str], archive: bool, per_source_batch: int = 4) -> tuple[str, List[Any]]:
     placeholders = ",".join("?" for _ in langs)
     skip_ph = ",".join("?" for _ in skip)
@@ -119,6 +140,12 @@ def enqueue_cycle(
     seen_stats: Dict[str, int],
 ) -> int:
     now = time.time()
+    free_gb = shutil.disk_usage("/data").free / 1e9
+    if free_gb < args.min_free_gb:
+        seen_stats["disk_throttled"] += 1
+        if seen_stats["disk_throttled"] % 6 == 1:
+            log(f"THROTTLE_DISK free={free_gb:.2f}GB min_free_gb={args.min_free_gb}")
+        return 0
     pending = qcon.execute(
         "SELECT COUNT(*) FROM tasks WHERE status IN ('queued', 'leased')"
     ).fetchone()[0]
@@ -185,6 +212,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--include-archive", action="store_true", default=True)
     parser.add_argument("--no-archive", dest="include_archive", action="store_false")
     parser.add_argument("--manifest-refresh-seconds", type=float, default=60.0)
+    parser.add_argument("--min-free-gb", type=float, default=10.0, help="stop enqueuing below this /data free space")
     parser.add_argument("--once", action="store_true", help="one cycle then exit (testing)")
     args = parser.parse_args(argv)
 
@@ -211,12 +239,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     signal.signal(signal.SIGINT, on_signal)
 
     rate_window: deque = deque()
-    seen_stats = {"cycles": 0, "enqueued": 0, "throttled": 0, "rate_limited": 0}
+    seen_stats = {"cycles": 0, "enqueued": 0, "throttled": 0, "rate_limited": 0, "disk_throttled": 0}
     last_manifest = 0.0
+    seeded = seed_discovery_tasks(qcon, registry)
     log(
         f"START high_water={args.high_water} batch={args.batch} max_per_min={args.max_per_min} "
-        f"interval={args.interval} archive={args.include_archive} skip={sorted(skip)}"
+        f"interval={args.interval} archive={args.include_archive} skip={sorted(skip)} "
+        f"seeded_discovery={seeded}"
     )
+    # Re-assert planned discovery tasks once (no-op if they already exist).
+    if seeded == 0:
+        log("DISCOVERY tasks already present or none planned")
 
     while not stop:
         try:

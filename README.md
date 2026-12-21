@@ -145,6 +145,14 @@ components run as enabled systemd services (`deploy/`):
   - writes `/data/maktaba/queue-stats.json` and logs a summary every 30s to journald.
 - Resource control: `maktaba-ingest.slice` (`MemoryHigh=5G`, `MemoryMax=6G`, `CPUQuota=180%`,
   `TasksMax=256`); each worker `MemoryHigh=450M`/`MemoryMax=650M`, `Nice=5`, best-effort IO.
+- `maktaba-watchdog.timer` → `maktaba-watchdog.service` (root, every 60s): restarts inactive/failed
+  units, checks catalog/monitor HTTP health and queue liveness, state `/data/maktaba/watchdog-state.json`.
+- Planned external sources in `sources.json` are seeded as `task_type=discover` tasks
+  (`__discover__:<source>`) which write bounded probe manifests to `s3://.../sources/<source>/discovery.json`.
+- omp plugin `plugins/omp/maktaba-swarm.js` (copied to `~/.omp/agent/extensions/`) shows queue/worker
+  status in the status line; agent skill `maktaba-ingest-swarm` documents checks and recovery.
+- Architecture: `docs/INFRA_REPORT.md` (launch/ops/data/source/stat report) and
+  `docs/DURABLE_WORKFLOWS.md` (simplified Temporal/DBOS-on-AWS design).
 
 Inspect independently:
 ```sh
@@ -226,7 +234,7 @@ Tests build small fixture catalog + library databases (including Urdu/Arabic sea
 optional fields, filters, pagination, validation, curated authors/variants, source URLs, paged
 reader/in-book search/full-text search) and exercise the query layers, HTTP API over a real
 socket, queue leases/retry/throttling/stats, text quality gates, and the MCP server over stdio.
-Current suite: 24 tests.
+Current suite: 25 tests.
 
 ## Data source & attribution
 

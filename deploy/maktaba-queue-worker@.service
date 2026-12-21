@@ -10,7 +10,7 @@ Group=ec2-user
 WorkingDirectory=/data/work/al-maktaba-catalog
 Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/home/ec2-user
-ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/queue_worker.py --worker-id worker-%i --max-per-source 2 --lease-seconds 300 --heartbeat-seconds 30 --max-mb 20 --min-text-chars 400
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/queue_worker.py --worker-id worker-%i --max-per-source 2 --max-per-source-archive 6 --lease-seconds 300 --heartbeat-seconds 30 --max-mb 20 --min-text-chars 400
 Restart=always
 RestartSec=3
 TimeoutStopSec=45

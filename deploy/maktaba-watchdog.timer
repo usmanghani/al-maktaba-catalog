@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Al-Maktaba watchdog every 60 seconds
+
+[Timer]
+OnBootSec=45
+OnUnitActiveSec=60
+AccuracySec=5
+Unit=maktaba-watchdog.service
+
+[Install]
+WantedBy=timers.target

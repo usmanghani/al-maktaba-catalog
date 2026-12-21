@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     source TEXT,
     fann TEXT,
     priority INTEGER NOT NULL DEFAULT 0,
+    task_type TEXT NOT NULL DEFAULT 'book',
+    payload TEXT,
     status TEXT NOT NULL DEFAULT 'queued'
         CHECK (status IN ('queued', 'leased', 'done', 'failed', 'skipped')),
     attempts INTEGER NOT NULL DEFAULT 0,
@@ -74,6 +76,12 @@ def init_queue(db_path: Path) -> sqlite3.Connection:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
     con.executescript(QUEUE_SCHEMA)
+    # Lightweight migration for queues created before task_type/payload existed.
+    cols = {row[1] for row in con.execute("PRAGMA table_info(tasks)").fetchall()}
+    if "task_type" not in cols:
+        con.execute("ALTER TABLE tasks ADD COLUMN task_type TEXT NOT NULL DEFAULT 'book'")
+    if "payload" not in cols:
+        con.execute("ALTER TABLE tasks ADD COLUMN payload TEXT")
     con.commit()
     return con
 
@@ -82,17 +90,21 @@ def enqueue_tasks(con: sqlite3.Connection, candidates: Iterable[Dict[str, Any]])
     now = time.time()
     rows = []
     for c in candidates:
+        payload = c.get("payload")
+        if isinstance(payload, (dict, list)):
+            payload = json.dumps(payload, ensure_ascii=False)
         rows.append((
             c["lang"], c["book_id"], c.get("source") or "", c.get("fann") or "other",
-            int(c.get("priority") or 0), now, now, int(c.get("max_attempts") or 2),
+            int(c.get("priority") or 0), c.get("task_type") or "book", payload,
+            now, now, int(c.get("max_attempts") or 2),
         ))
     if not rows:
         return 0
     before = con.total_changes
     con.executemany(
         "INSERT OR IGNORE INTO tasks "
-        "(lang, book_id, source, fann, priority, created_at, available_at, max_attempts) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "(lang, book_id, source, fann, priority, task_type, payload, created_at, available_at, max_attempts) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         rows,
     )
     con.commit()
@@ -125,20 +137,35 @@ def claim_task(
     lease_seconds: int = 300,
     max_per_source: int = 2,
     now: Optional[float] = None,
+    source_limits: Optional[Dict[str, int]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Atomically lease one queued task, respecting per-source concurrency."""
     now = time.time() if now is None else now
     con.execute("BEGIN IMMEDIATE")
     try:
         recover_expired(con, now)
+        if source_limits:
+            case_sql = "CASE " + " ".join(
+                "WHEN COALESCE(q.source,'') = ? THEN ?" for _ in source_limits
+            ) + " ELSE ? END"
+            limit_params: List[Any] = []
+            for src, lim in source_limits.items():
+                limit_params.extend([src, int(lim)])
+            limit_params.append(int(max_per_source))
+            limit_expr = case_sql
+        else:
+            limit_expr = "?"
+            limit_params = [int(max_per_source)]
         row = con.execute(
-            "SELECT q.id, q.lang, q.book_id, q.source, q.fann, q.priority, q.attempts, q.max_attempts "
+            "SELECT q.id, q.lang, q.book_id, q.source, q.fann, q.priority, q.task_type, q.payload, "
+            "q.attempts, q.max_attempts "
             "FROM tasks q "
             "WHERE q.status='queued' AND (q.available_at IS NULL OR q.available_at <= ?) "
             "AND (SELECT COUNT(*) FROM tasks a WHERE a.status='leased' "
-            "     AND a.lease_until > ? AND COALESCE(a.source,'') = COALESCE(q.source,'')) < ? "
+            "     AND a.lease_until > ? AND COALESCE(a.source,'') = COALESCE(q.source,'')) "
+            f"< ({limit_expr}) "
             "ORDER BY q.priority DESC, q.id ASC LIMIT 1",
-            (now, now, max_per_source),
+            (now, now, *limit_params),
         ).fetchone()
         if row is None:
             con.commit()
@@ -371,6 +398,13 @@ def queue_stats(con: sqlite3.Connection, now: Optional[float] = None) -> Dict[st
         per_source.setdefault(r["source"], {}).setdefault("active", 0)
         per_source[r["source"]]["active"] = r["n"]
 
+    per_type: Dict[str, Dict[str, int]] = {}
+    for r in con.execute(
+        "SELECT COALESCE(task_type,'book') task_type, status, COUNT(*) n FROM tasks GROUP BY task_type, status"
+    ).fetchall():
+        b = per_type.setdefault(r["task_type"], {"queued": 0, "leased": 0, "done": 0, "failed": 0, "skipped": 0})
+        b[r["status"]] = r["n"]
+
     per_lang: Dict[str, Dict[str, int]] = {}
     for r in con.execute(
         "SELECT lang, status, COUNT(*) n FROM tasks GROUP BY lang, status"
@@ -427,6 +461,7 @@ def queue_stats(con: sqlite3.Connection, now: Optional[float] = None) -> Dict[st
         "throughput": throughput,
         "per_source": per_source,
         "per_lang": per_lang,
+        "per_type": per_type,
         "workers": {
             "total": len(workers),
             "active": active_workers,
@@ -467,6 +502,10 @@ def prometheus_lines(stats: Dict[str, Any]) -> str:
         s = source.replace('"', '\\"')
         for status in ("queued", "leased", "done", "skipped", "failed", "active"):
             lines.append(f'maktaba_queue_source_tasks{{source="{s}",status="{status}"}} {b.get(status, 0)}')
+    for task_type, b in sorted(stats.get("per_type", {}).items()):
+        t = task_type.replace('"', '\\"')
+        for status in ("queued", "leased", "done", "skipped", "failed"):
+            lines.append(f'maktaba_queue_type_tasks{{type="{t}",status="{status}"}} {b.get(status, 0)}')
     return "\n".join(lines) + "\n"
 
 
