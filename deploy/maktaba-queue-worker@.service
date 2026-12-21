@@ -1,0 +1,28 @@
+[Unit]
+Description=Al-Maktaba queue worker %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/queue_worker.py --worker-id worker-%i --max-per-source 2 --lease-seconds 300 --heartbeat-seconds 30 --max-mb 20 --min-text-chars 400
+Restart=always
+RestartSec=3
+TimeoutStopSec=45
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+Slice=maktaba-ingest.slice
+MemoryHigh=450M
+MemoryMax=650M
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

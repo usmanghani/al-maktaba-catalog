@@ -1,0 +1,25 @@
+[Unit]
+Description=Bounded producer feeding the Al-Maktaba ingestion queue
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/queue_producer.py --queue-db /data/maktaba/queue.sqlite --high-water 64 --batch 24 --max-per-min 180 --interval 5 --per-source-batch 6 --manifest-refresh-seconds 60
+Restart=always
+RestartSec=5
+Nice=5
+Slice=maktaba-ingest.slice
+MemoryHigh=256M
+MemoryMax=512M
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

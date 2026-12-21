@@ -1,0 +1,124 @@
+"""Tests for durable ingestion queue semantics and stats."""
+
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from maktaba.queue_store import (
+    claim_task,
+    complete_task,
+    connect_queue,
+    enqueue_tasks,
+    format_stats_text,
+    init_queue,
+    prometheus_lines,
+    queue_stats,
+    recover_expired,
+    requeue_task,
+)
+
+
+class QueueTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="maktaba-queue-"))
+        self.db = self.tmp / "queue.sqlite"
+        self.con = init_queue(self.db)
+
+    def tearDown(self):
+        self.con.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _enqueue(self, items):
+        return enqueue_tasks(self.con, items)
+
+    def test_enqueue_dedupe_and_per_source_limit(self):
+        n = self._enqueue([
+            {"lang": "ar", "book_id": "a1", "source": "srcA", "fann": "fiqh", "priority": 100},
+            {"lang": "ar", "book_id": "a2", "source": "srcA", "fann": "fiqh", "priority": 90},
+            {"lang": "ar", "book_id": "b1", "source": "srcB", "fann": "quran", "priority": 80},
+            {"lang": "ar", "book_id": "a1", "source": "srcA", "fann": "fiqh", "priority": 100},
+        ])
+        self.assertEqual(n, 3)
+        self.assertEqual(self._enqueue([{"lang": "ar", "book_id": "a1", "source": "srcA"}]), 0)
+
+        now = time.time()
+        t1 = claim_task(self.con, "w1", lease_seconds=300, max_per_source=1, now=now)
+        self.assertEqual(t1["book_id"], "a1")
+        # srcA is at max_per_source=1, so the next claim must pick srcB, not a2.
+        t2 = claim_task(self.con, "w2", lease_seconds=300, max_per_source=1, now=now)
+        self.assertEqual(t2["book_id"], "b1")
+        # Both sources are capped now.
+        self.assertIsNone(claim_task(self.con, "w3", lease_seconds=300, max_per_source=1, now=now))
+
+    def test_lease_expiry_requeue_and_failure(self):
+        self._enqueue([{"lang": "ur", "book_id": "x", "source": "s", "max_attempts": 2}])
+        now = time.time()
+        t1 = claim_task(self.con, "w1", lease_seconds=10, max_per_source=2, now=now)
+        self.assertEqual(t1["attempts"], 1)
+        # Expired lease is recovered and reclaimable.
+        r = recover_expired(self.con, now=now + 20)
+        self.con.commit()
+        self.assertEqual(r["requeued"], 1)
+        t2 = claim_task(self.con, "w2", lease_seconds=10, max_per_source=2, now=now + 20)
+        self.assertEqual(t2["book_id"], "x")
+        self.assertEqual(t2["attempts"], 2)
+        # A second lease expiry exhausts max_attempts -> failed.
+        r = recover_expired(self.con, now=now + 40)
+        self.con.commit()
+        self.assertEqual(r["failed"], 1)
+        self.assertIsNone(claim_task(self.con, "w3", lease_seconds=10, max_per_source=2, now=now + 40))
+
+    def test_retry_backoff_and_terminal_failure(self):
+        self._enqueue([{"lang": "ar", "book_id": "r", "source": "s", "max_attempts": 2}])
+        now = time.time()
+        t = claim_task(self.con, "w1", lease_seconds=300, max_per_source=2, now=now)
+        status = requeue_task(self.con, t["id"], "w1", "network boom", delay_seconds=30)
+        self.assertEqual(status, "queued")
+        # Backoff makes it unavailable until available_at.
+        self.assertIsNone(claim_task(self.con, "w2", lease_seconds=300, max_per_source=2, now=now + 10))
+        t = claim_task(self.con, "w2", lease_seconds=300, max_per_source=2, now=now + 40)
+        self.assertEqual(t["attempts"], 2)
+        status = requeue_task(self.con, t["id"], "w2", "network boom again")
+        self.assertEqual(status, "failed")
+
+    def test_complete_and_stats(self):
+        self._enqueue([
+            {"lang": "ar", "book_id": "ok", "source": "s1", "fann": "fiqh", "priority": 10},
+            {"lang": "en", "book_id": "skip", "source": "s2", "fann": "quran", "priority": 5},
+        ])
+        now = time.time()
+        t1 = claim_task(self.con, "w1", lease_seconds=300, max_per_source=2, now=now)
+        complete_task(self.con, t1["id"], "w1", "done", "ingested:10p")
+        t2 = claim_task(self.con, "w2", lease_seconds=300, max_per_source=2, now=now + 1)
+        complete_task(self.con, t2["id"], "w2", "skipped", "skip:no_text")
+        # stale claim is rejected
+        self.assertEqual(complete_task(self.con, 9999, "w1", "done"), 0)
+        self.con.execute(
+            "INSERT OR REPLACE INTO workers (worker_id, pid, hostname, started_at, heartbeat_at, status) "
+            "VALUES ('w1', 1, 'host', ?, ?, 'active')", (time.time() - 10, time.time())
+        )
+        self.con.commit()
+        stats = queue_stats(self.con, now=time.time() + 2)
+        self.assertEqual(stats["counts"]["done"], 1)
+        self.assertEqual(stats["counts"]["skipped"], 1)
+        self.assertEqual(stats["throughput"]["last_1m"]["done"], 1)
+        self.assertEqual(stats["throughput"]["last_1m"]["skipped"], 1)
+        self.assertIn("queue depth=0", format_stats_text(stats))
+        prom = prometheus_lines(stats)
+        self.assertIn('maktaba_queue_tasks{status="done"} 1', prom)
+        self.assertIn("maktaba_queue_throughput_tasks", prom)
+        self.assertEqual(stats["latency_seconds"]["done_end_to_end"]["count"], 1)
+        self.assertEqual(stats["workers"]["active"], 1)
+
+    def test_stats_empty_and_missing_db_readonly(self):
+        stats = queue_stats(self.con)
+        self.assertEqual(stats["queue_depth"], 0)
+        self.assertEqual(stats["latency_seconds"]["done_end_to_end"]["count"], 0)
+        self.assertIn('maktaba_queue_tasks{status="queued"} 0', prometheus_lines(stats))
+        self.assertIsNotNone(connect_queue(self.db))
+
+
+if __name__ == "__main__":
+    unittest.main()

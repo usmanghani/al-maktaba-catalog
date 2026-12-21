@@ -258,7 +258,12 @@ def slug_for(lang: str, book_id: str) -> str:
 
 def init_library_db(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(db_path))
+    con = sqlite3.connect(str(db_path), timeout=30)
+    con.execute("PRAGMA busy_timeout=30000")
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass
     con.executescript(LIBRARY_SCHEMA)
     con.commit()
     return con

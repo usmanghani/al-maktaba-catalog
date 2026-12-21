@@ -1,0 +1,24 @@
+[Unit]
+Description=Al-Maktaba queue metrics monitor (HTTP JSON/Prometheus + state snapshot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/queue_monitor.py --queue-db /data/maktaba/queue.sqlite --host 127.0.0.1 --port 8091 --interval 5 --log-interval 30 --state-file /data/maktaba/queue-stats.json
+Restart=always
+RestartSec=3
+Nice=5
+MemoryHigh=128M
+MemoryMax=256M
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

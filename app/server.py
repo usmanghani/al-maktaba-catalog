@@ -61,6 +61,10 @@ class CatalogHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
+        # Full-text reader/search payloads are for interactive reading, not bulk indexing.
+        # Public catalog metadata/SSR pages remain indexable; see /robots.txt and /llms.txt.
+        if self.path.startswith("/api/reader") or self.path.startswith("/api/library/search"):
+            self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
         if extra:
             for key, value in extra.items():
                 self.send_header(key, value)
@@ -254,6 +258,38 @@ class CatalogHandler(BaseHTTPRequestHandler):
 
     # -- static files ------------------------------------------------------
     def _serve_static(self, path: str) -> None:
+        if path == "/robots.txt":
+            body = (
+                "User-agent: *\n"
+                "Allow: /$\n"
+                "Allow: /static/\n"
+                "Allow: /api/books\n"
+                "Allow: /api/book\n"
+                "Allow: /api/languages\n"
+                "Allow: /api/filters\n"
+                "Allow: /api/stats\n"
+                "Disallow: /api/reader\n"
+                "Disallow: /api/reader/search\n"
+                "Disallow: /api/library/search\n"
+                "Disallow: /api/library\n"
+                "# Full book text is served page-by-page only through the interactive reader;\n"
+                "# bulk export endpoints are intentionally absent.\n"
+            )
+            self._send(200, body.encode("utf-8"), "text/plain; charset=utf-8")
+            return
+        if path == "/llms.txt":
+            body = (
+                "# Al-Maktaba Catalog\n"
+                "> Searchable catalog of Islamic books with an interactive reader; backing originals live in private S3.\n\n"
+                "Allowed for search/AI discovery: catalog metadata pages/endpoints (/api/books, /api/book, "
+                "/api/author, /api/stats) and short search snippets.\n"
+                "Not allowed for automated bulk indexing: /api/reader, /api/reader/search, /api/library/search; "
+                "page-by-page reader responses require an interactive session and are rate-limited.\n"
+                "License/provenance: metadata is from Al-Maktaba al-Basiqa; linked/downloaded books retain their "
+                "authors'/publishers' rights. Please attribute and respect source terms.\n"
+            )
+            self._send(200, body.encode("utf-8"), "text/plain; charset=utf-8")
+            return
         if path in ("/", "/index.html"):
             file_path = STATIC_DIR / "index.html"
         elif path.startswith("/static/"):

@@ -1,0 +1,8 @@
+[Unit]
+Description=Al-Maktaba background ingestion services slice
+
+[Slice]
+MemoryHigh=5G
+MemoryMax=6G
+CPUQuota=180%
+TasksMax=256

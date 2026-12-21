@@ -395,6 +395,12 @@ class HttpApiTests(unittest.TestCase):
         status, css = self.get("/static/style.css")
         self.assertEqual(status, 200)
         self.assertIn(".reader-backdrop", css.decode("utf-8"))
+        status, robots = self.get("/robots.txt")
+        self.assertEqual(status, 200)
+        self.assertIn("Disallow: /api/reader", robots.decode("utf-8"))
+        status, llms = self.get("/llms.txt")
+        self.assertEqual(status, 200)
+        self.assertIn("Al-Maktaba Catalog", llms.decode("utf-8"))
 
 
 class LibraryUnitTests(unittest.TestCase):

@@ -17,8 +17,11 @@ works, aliases) come from upstream `data/authors.csv`.
 On top of the catalog, `ingest_library.py` archives downloadable originals + extracted text to
 S3 under language/category prefixes, indexes them in SQLite FTS5 (`library.sqlite`), and the web
 app exposes a responsive in-browser **reader + inside-book/global full-text search**.
-Current pilot library: **15 ingested books** across `ur` (3), `ar` (6), `en` (4), `hi` (2).
-The 110k-record catalog is not bulk-downloaded yet; the ingester is resumable and batchable.
+Library status: seeded with a **15-book pilot**, then a detached bounded queue swarm
+(`maktaba-queue-producer` + `maktaba-queue-worker@1..8`) continuously ingests more books in the
+background (check `/data/maktaba/queue-stats.json` or `http://127.0.0.1:8091/stats`).
+The ingester is resumable/batchable; a full sweep is throttled by queue depth and per-source
+concurrency rather than run as one unbounded command.
 
 ## Quick start
 
@@ -117,9 +120,48 @@ Text extraction rules:
   (English), archive.org OCR (Urdu/Hindi); image-only Urdu/Hindi scans require OCR before they
   become readable text; a future OCR worker can archive originals without requiring a text layer.
 - resumable: existing `(lang, book_id)` rows are skipped; `--replace` re-ingests.
-- full-catalog sweep is intentionally not run unattended (110k records, many large/multi-file
-  archive items, restricted sources like Rekhta/Telegram/Scribd); run bounded batches with
-  `--limit` / `--langs` / `--sources` / `--book-ids` as storage/time allow.
+- continuous full-catalog sweep is handled by the detached bounded queue services below
+  (high-water 64 queued+leased, max 60 enqueues/min, 2 active tasks per source, 8 consumers).
+  Manual bounded batches remain available via `--limit` / `--langs` / `--sources` / `--book-ids`.
+  Restricted sources (Rekhta/Telegram/Scribd) are skipped; scanned/watermark-only sources wait for
+  an OCR/page-image worker.
+
+## Background ingestion swarm (detached systemd services)
+
+The local queue is `/data/maktaba/queue.sqlite` (SQLite WAL) and survives agent/process exits because all
+components run as enabled systemd services (`deploy/`):
+
+- `maktaba-queue-producer.service` — bounded producer: primary throttle is queue depth
+  (`queued+leased < 64`, high-water); batches of 24 every 5s, hard rate backstop 180 enqueues/min,
+  fair round-robin across `(source, lang)` buckets. It refreshes the S3 manifest/categories every 60s.
+- `maktaba-queue-worker@1..8.service` — 8 detached consumer workers; atomic leases
+  (300s) + 30s heartbeats, per-source concurrency cap 2, retry with exponential backoff (max 2
+  attempts), state snapshots in `/data/maktaba/queue-workers/worker-N.json`.
+- `maktaba-queue-monitor.service` — metrics HTTP server on `127.0.0.1:8091`:
+  - `GET /stats` JSON: queue depth, leases, latencies (p50/p95 end-to-end, wait, run), throughput
+    (1m/5m/15m/1h), per-source/per-language counts, worker heartbeats, recent errors
+  - `GET /metrics` Prometheus exposition (`maktaba_queue_*`)
+  - `GET /health`
+  - writes `/data/maktaba/queue-stats.json` and logs a summary every 30s to journald.
+- Resource control: `maktaba-ingest.slice` (`MemoryHigh=5G`, `MemoryMax=6G`, `CPUQuota=180%`,
+  `TasksMax=256`); each worker `MemoryHigh=450M`/`MemoryMax=650M`, `Nice=5`, best-effort IO.
+
+Inspect independently:
+```sh
+systemctl status 'maktaba-queue-worker@*' maktaba-queue-producer maktaba-queue-monitor
+sudo journalctl -u maktaba-queue-producer -f
+sudo journalctl -u 'maktaba-queue-worker@*' -f
+curl -s http://127.0.0.1:8091/stats | jq .
+curl -s http://127.0.0.1:8091/metrics
+cat /data/maktaba/queue-stats.json | jq '{queue_depth, counts, throughput, latency_seconds, workers: .workers.active}'
+python3 queue_monitor.py --once --text
+```
+
+Source registry: `sources.json` lists current upstream sources (with counts/notes/skip decisions) plus
+planned connectors (Shamela/Shamela v4, OpenITI, Waqfeya, Hugging Face datasets, structured
+Quran/Hadith APIs, expanded archive.org search). Producer skips `kitabosunnat` (watermark-only
+scans), Rekhta/Telegram/Scribd (no direct files/restricted) and known legacy-font source/language
+combinations until dedicated OCR/source workers are added.
 
 ## HTTP API
 
@@ -183,7 +225,8 @@ python3 -m unittest discover -s tests -v
 Tests build small fixture catalog + library databases (including Urdu/Arabic search, dedupe,
 optional fields, filters, pagination, validation, curated authors/variants, source URLs, paged
 reader/in-book search/full-text search) and exercise the query layers, HTTP API over a real
-socket, and the MCP server over stdio.
+socket, queue leases/retry/throttling/stats, text quality gates, and the MCP server over stdio.
+Current suite: 24 tests.
 
 ## Data source & attribution
 

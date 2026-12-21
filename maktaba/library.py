@@ -79,8 +79,9 @@ class Library:
     def _connect(self) -> sqlite3.Connection:
         if not self.available:
             raise FileNotFoundError(self.db_path)
-        con = sqlite3.connect(self._uri, uri=True, timeout=10)
+        con = sqlite3.connect(self._uri, uri=True, timeout=30)
         con.row_factory = sqlite3.Row
+        con.execute("PRAGMA busy_timeout=30000")
         con.execute("PRAGMA query_only = ON")
         return con
 

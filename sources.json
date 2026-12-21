@@ -1,0 +1,267 @@
+{
+  "version": 1,
+  "updated": "2026-12-21",
+  "description": "Source registry for Al-Maktaba catalog + ingestion queue. Existing entries mirror upstream harvest/sources/*.py; planned entries are candidates for new connectors (verify terms/rights before enabling).",
+  "sources": [
+    {
+      "id": "dawateislami",
+      "name": "DawateIslami",
+      "kind": "html+pdf",
+      "status": "active",
+      "content": "direct PDF URLs; Arabic text layer works well, Urdu/Hindi use legacy fonts",
+      "languages": ["ar", "ur", "en", "hi"],
+      "catalog_records": 3913,
+      "producer_skip": false,
+      "queue_priority": 900,
+      "notes": "Use pdftotext; quality gates reject legacy/watermark text."
+    },
+    {
+      "id": "alahazratnetwork",
+      "name": "Alahazrat Network",
+      "kind": "html+pdf",
+      "status": "active",
+      "content": "direct PDF URLs; English text layer good",
+      "languages": ["en", "ur", "ar", "hi"],
+      "catalog_records": 570,
+      "producer_skip": false,
+      "queue_priority": 850,
+      "notes": "English works well; Hindi/Urdu PDFs often scanned or legacy fonts."
+    },
+    {
+      "id": "aswajabooks",
+      "name": "Aswaja Books (Google Drive)",
+      "kind": "google-drive-pdf",
+      "status": "active",
+      "content": "PDFs via Google Drive; Arabic/Urdu text often present (presentation forms/bidi mixed)",
+      "languages": ["ar", "ur"],
+      "catalog_records": 6962,
+      "producer_skip": false,
+      "queue_priority": 750,
+      "notes": "Large files; Google Drive confirmation pages may cause skips."
+    },
+    {
+      "id": "archive",
+      "name": "Internet Archive (items)",
+      "kind": "archive.org-metadata",
+      "status": "active",
+      "content": "single-PDF items + _djvu.txt OCR; multi-file items skipped by worker",
+      "languages": ["ar", "ur", "en", "hi"],
+      "catalog_records": 72530,
+      "producer_skip": false,
+      "queue_priority": 500,
+      "notes": "Use archive.org metadata API; prefer djvu OCR when PDF text fails quality checks; do not bypass lending/restricted items."
+    },
+    {
+      "id": "archivefile",
+      "name": "Internet Archive direct file links",
+      "kind": "archive.org-pdf",
+      "status": "active",
+      "content": "direct archive.org PDF URLs (many image scans)",
+      "languages": ["ur", "ar", "en", "hi"],
+      "catalog_records": 5260,
+      "producer_skip": false,
+      "queue_priority": 300
+    },
+    {
+      "id": "ataunnabi",
+      "name": "Ata-un-Nabi",
+      "kind": "archive.org-pdf",
+      "status": "active",
+      "content": "direct PDF URLs; mostly scanned/image-only",
+      "languages": ["ur", "ar"],
+      "catalog_records": 5408,
+      "producer_skip": false,
+      "queue_priority": 250,
+      "notes": "Needs OCR worker for image-only scans."
+    },
+    {
+      "id": "alahazratnet",
+      "name": "Alahazrat.net",
+      "kind": "html+pdf",
+      "status": "active",
+      "content": "direct PDF URLs; many watermark-only/scanned PDFs",
+      "languages": ["ur", "ar", "en"],
+      "catalog_records": 306,
+      "producer_skip": false,
+      "queue_priority": 200
+    },
+    {
+      "id": "gdrive",
+      "name": "Google Drive folders",
+      "kind": "google-drive-pdf",
+      "status": "active",
+      "content": "direct Google Drive PDF links",
+      "languages": ["ur", "ar", "en"],
+      "catalog_records": 331,
+      "producer_skip": false,
+      "queue_priority": 650
+    },
+    {
+      "id": "islamtheworld",
+      "name": "IslamTheWorldReligion",
+      "kind": "html+pdf",
+      "status": "active",
+      "content": "direct PDF URLs",
+      "languages": ["ur", "ar", "en"],
+      "catalog_records": 37,
+      "producer_skip": false,
+      "queue_priority": 150
+    },
+    {
+      "id": "alarifeen",
+      "name": "Alarifeen",
+      "kind": "html+pdf",
+      "status": "active",
+      "content": "direct PDF URLs",
+      "languages": ["ur"],
+      "catalog_records": 22,
+      "producer_skip": false,
+      "queue_priority": 150
+    },
+    {
+      "id": "kitabosunnat",
+      "name": "KitaboSunnat",
+      "kind": "html+pdf",
+      "status": "active_metadata_only",
+      "content": "scanned PDFs with watermark-only text layer",
+      "languages": ["ur"],
+      "catalog_records": 7663,
+      "producer_skip": true,
+      "queue_priority": 0,
+      "notes": "Excluded from text queue until OCR/page-image worker exists; original PDFs can be archived separately."
+    },
+    {
+      "id": "rekhta",
+      "name": "Rekhta",
+      "kind": "html",
+      "status": "active_metadata_only",
+      "content": "reader pages / no direct downloadable PDF in catalog",
+      "languages": ["ur"],
+      "catalog_records": 6176,
+      "producer_skip": true,
+      "notes": "Respect site terms/robots; do not bypass reader restrictions."
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram channels",
+      "kind": "telegram",
+      "status": "active_metadata_only",
+      "content": "post references; not directly downloadable without Telegram API",
+      "languages": ["ur", "ar"],
+      "catalog_records": 503,
+      "producer_skip": true,
+      "notes": "Requires explicit channel access/API; respect channel permissions."
+    },
+    {
+      "id": "idara",
+      "name": "Idara Ahl-e-Sunnat (archive.org account)",
+      "kind": "archive.org-account",
+      "status": "active_metadata_only",
+      "content": "archive.org account items; no direct pdf field",
+      "languages": ["ur"],
+      "catalog_records": 376,
+      "producer_skip": true,
+      "notes": "Can be resolved via archive item metadata in a future source connector."
+    },
+    {
+      "id": "scribd",
+      "name": "Scribd",
+      "kind": "html",
+      "status": "active_metadata_only",
+      "content": "single record; restricted reader",
+      "languages": ["ur"],
+      "catalog_records": 1,
+      "producer_skip": true
+    },
+    {
+      "id": "shamela",
+      "name": "Maktaba Shamela (v4)",
+      "kind": "structured_text/sqlite",
+      "status": "planned",
+      "content": "Arabic classical texts, chapters, author/book metadata; Shamela v4 databases/APIs and community dataset dumps",
+      "languages": ["ar"],
+      "producer_skip": true,
+      "queue_priority": 1100,
+      "access": [
+        "https://shamela.ws/",
+        "https://github.com/ragaeeb/shamela",
+        "https://github.com/dalailcentere/shamela-api",
+        "https://huggingface.co/datasets/AuthenticIlm/Shamela4_Full_DB",
+        "https://huggingface.co/datasets/Maktabati/shamela-bm25"
+      ],
+      "notes": "Text-first; parse book/chapter structure directly (no OCR). Verify database/dataset licenses and site terms; retain provenance."
+    },
+    {
+      "id": "openiti",
+      "name": "OpenITI Corpus",
+      "kind": "git/markdown",
+      "status": "planned",
+      "content": "machine-readable Arabic Islamicate texts in mARkdown with metadata; versioned releases",
+      "languages": ["ar"],
+      "producer_skip": true,
+      "queue_priority": 1050,
+      "access": [
+        "https://github.com/OpenITI/RELEASE",
+        "https://openiti.org/projects/OpenITI%20Corpus.html",
+        "https://zenodo.org/records/17767721"
+      ],
+      "notes": "Clone/zip release + metadata TSV; parse mARkdown headers/page milestones; check per-text licenses/attribution."
+    },
+    {
+      "id": "waqfeya",
+      "name": "Waqfeya Library",
+      "kind": "html+pdf",
+      "status": "planned",
+      "content": "large Arabic PDF library; scanned/text PDFs",
+      "languages": ["ar"],
+      "producer_skip": true,
+      "queue_priority": 700,
+      "access": ["https://waqfeya.net/"],
+      "notes": "Respect robots/terms; archive originals + OCR pipeline for scans; possible Hugging Face mirror (ieasybooks/Waqfeya Library)."
+    },
+    {
+      "id": "huggingface_datasets",
+      "name": "Hugging Face Arabic/Shamela/Waqfeya datasets",
+      "kind": "parquet/json",
+      "status": "planned",
+      "content": "pre-extracted Shamela book text, Waqfeya inventory, OCR datasets",
+      "languages": ["ar"],
+      "producer_skip": true,
+      "queue_priority": 800,
+      "access": [
+        "https://huggingface.co/datasets/mhaamh19/shamela_books_text_full",
+        "https://huggingface.co/datasets/AuthenticIlm/Shamela4_Full_DB",
+        "https://huggingface.co/datasets/Maktabati/shamela-bm25"
+      ],
+      "notes": "Verify dataset card license and provenance; some are derived indexes, not authoritative originals."
+    },
+    {
+      "id": "structured_hadith_quran",
+      "name": "Structured Quran & Hadith APIs/corpora",
+      "kind": "api/json",
+      "status": "planned",
+      "content": "Quran translations/tafsir + hadith collections with chapter/verse/hadith numbering",
+      "languages": ["ar", "en", "ur", "hi"],
+      "producer_skip": true,
+      "queue_priority": 1000,
+      "access": [
+        "https://sunnah.com/",
+        "https://quran.com/",
+        "https://github.com/fawazahmed0/hadith-api"
+      ],
+      "notes": "Treat as separate structured content types (verse/hadith) rather than PDF books; obey API rate limits/licenses."
+    },
+    {
+      "id": "archive_expanded",
+      "name": "Internet Archive collections (advancedsearch)",
+      "kind": "archive.org-search",
+      "status": "planned",
+      "content": "discover additional public collections/items beyond upstream-selected accounts",
+      "languages": ["ar", "ur", "en", "hi"],
+      "producer_skip": true,
+      "queue_priority": 550,
+      "access": ["https://archive.org/advancedsearch.php", "https://archive.org/services/search/v1/scrape"],
+      "notes": "Harvest metadata in bulk, filter by language/subject, skip lending-restricted items; dedupe by item id/checksum."
+    }
+  ]
+}
