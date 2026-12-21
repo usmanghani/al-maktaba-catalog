@@ -334,7 +334,7 @@
       els.dailyAudio.hidden = true;
       try { els.dailyAudio.load(); } catch (_) {}
     }
-    if (els.dailyListen) els.dailyListen.textContent = "▶ Listen";
+    if (els.dailyListen) els.dailyListen.textContent = "▶ Play audiobook";
     if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "";
   }
 
@@ -379,6 +379,8 @@
     setActiveVoice(data, effective, lang);
     const book = data.book || null;
     const page = Number(data.page || 0);
+    const pageEnd = Number(data.page_end || page);
+    const pagesRead = Number(data.pages_read || (pageEnd && page ? pageEnd - page + 1 : 0));
     const date = data.date || "";
     const feedHref = data.feed_url || buildFeedUrl(lang, effective);
     if (els.dailyFeed) {
@@ -396,34 +398,42 @@
       return;
     }
     const title = book.title || book.book_id || "Daily reading";
+    const bookLang = book.lang || lang;
     const metaItems = [];
     if (book.author) metaItems.push(book.author);
     if (book.fann) metaItems.push(labelFor(FANN_LABELS, book.fann));
     if (book.source) metaItems.push(labelFor(SOURCE_LABELS, book.source));
-    if (page) metaItems.push("Page " + page.toLocaleString());
+    if (pagesRead > 0) metaItems.push(pagesRead > 1 ? "Continuous excerpt · " + pagesRead + " pages" : "Excerpt");
     content.appendChild(el("div", { class: "daily-book" }, [
-      el("h3", { class: "daily-book-title", dir: "auto", text: title }),
-      metaItems.length ? el("p", { class: "daily-meta", text: metaItems.join(" · "), dir: "auto" }) : null
+      el("span", { class: "daily-badge", text: "Audiobook excerpt" }),
+      el("h3", { class: "daily-book-title", dir: contentDirection(bookLang), lang: bookLang, text: title }),
+      metaItems.length ? el("p", { class: "daily-meta", text: metaItems.join(" · ") }) : null
     ]));
     const text = typeof data.text === "string" ? data.text : "";
     if (text.trim()) {
-      content.appendChild(el("blockquote", { class: "daily-text", dir: "auto", lang: lang }, [text]));
+      const paragraphs = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+      content.appendChild(el("blockquote", {
+        class: "daily-text", dir: contentDirection(bookLang), lang: bookLang
+      }, paragraphs.map((p) => el("p", { text: p }))));
     } else {
-      content.appendChild(el("p", { class: "daily-empty-text", text: "The text for this reading is not extracted yet. Open the reader to view the page." }));
+      content.appendChild(el("p", { class: "daily-empty-text", text: "No readable excerpt is available for this book yet. You can still open the reader to browse pages." }));
     }
     if (data.attribution) {
-      content.appendChild(el("p", { class: "daily-attribution", text: data.attribution, dir: "auto" }));
+      content.appendChild(el("p", { class: "daily-attribution", text: data.attribution }));
     }
     if (book.book_id && text.trim()) {
       content.appendChild(el("div", { class: "daily-actions" }, [
         el("button", {
           type: "button", class: "secondary-btn", text: "Open in reader",
-          onclick: () => openReader(book.lang || lang, book.book_id, null, page || 1)
+          onclick: () => openReader(bookLang, book.book_id, null, page || 1)
         })
       ]));
     }
     const canListen = Boolean(data.audio_url) || Boolean(book.book_id && text.trim());
-    if (els.dailyListen) els.dailyListen.disabled = !canListen;
+    if (els.dailyListen) {
+      els.dailyListen.disabled = !canListen;
+      els.dailyListen.textContent = "▶ Play audiobook";
+    }
   }
 
   async function toggleDailyAudio() {
@@ -453,7 +463,8 @@
       let src = data.audio_url || "";
       if (!src) {
         objectUrl = await fetchTtsBlob({
-          lang, gender: effective, book_id: data.book.book_id, page: data.page || 1
+          lang, gender: effective, book_id: data.book.book_id, page: data.page || 1,
+          pages: Math.min(5, Math.max(2, Number(data.pages_read || 2)))
         }, controller.signal);
         src = objectUrl;
       }
@@ -468,8 +479,8 @@
       applied = true;
       audio.src = resolved;
       audio.hidden = false;
-      if (els.dailyListen) { els.dailyListen.disabled = false; els.dailyListen.textContent = "▶ Listen"; }
-      if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Loading audio…";
+      if (els.dailyListen) { els.dailyListen.disabled = false; els.dailyListen.textContent = "▶ Play audiobook"; }
+      if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Loading audiobook…";
       await audio.play();
     } catch (err) {
       if (err && err.name === "AbortError") return;
@@ -486,8 +497,8 @@
         audio.hidden = true;
         try { audio.load(); } catch (_) {}
       }
-      if (els.dailyListen) { els.dailyListen.disabled = false; els.dailyListen.textContent = "▶ Listen"; }
-      if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Could not play audio: " + errorMessage(err);
+      if (els.dailyListen) { els.dailyListen.disabled = false; els.dailyListen.textContent = "▶ Play audiobook"; }
+      if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Could not play audiobook: " + errorMessage(err);
     }
   }
 
@@ -574,8 +585,8 @@
       const feedHref = (!isList && data && data.feed_url) ? data.feed_url : buildFeedUrl(requestedLang, effective);
       if (els.podcastFeed) {
         els.podcastFeed.href = feedHref;
-        els.podcastFeed.textContent = "RSS feed · " + GENDER_LABELS[effective] + " · " + langLabel(requestedLang);
-        els.podcastFeed.title = "Daily podcast RSS feed (" + GENDER_LABELS[effective] + " voice)";
+        els.podcastFeed.textContent = "RSS · " + GENDER_LABELS[effective] + " · " + langLabel(requestedLang);
+        els.podcastFeed.title = "Daily audiobook RSS feed (" + GENDER_LABELS[effective] + " voice)";
       }
       const episodes = rawEpisodes
         .filter((ep) => ep && typeof ep === "object")
@@ -598,7 +609,7 @@
     if (!episodes.length) {
       container.appendChild(el("p", {
         class: "empty-inline",
-        text: "No podcast episodes yet. Daily episodes are generated automatically — use Listen on today's Daily Reading in the meantime."
+        text: "No audiobook episodes yet. Daily episodes are generated automatically — press Play audiobook above in the meantime."
       }));
       return;
     }
@@ -611,13 +622,10 @@
       const title = episodeTitle(ep);
       const metaItems = [];
       if (date) metaItems.push(formatDisplayDate(date));
-      if (ep.chars) metaItems.push(Number(ep.chars).toLocaleString() + " chars");
       const dur = formatDuration(ep.duration);
       if (dur) metaItems.push(dur);
-      if (ep.voice) {
-        const voiceName = typeof ep.voice === "string" ? ep.voice : (ep.voice.voice || ep.voice.name || "");
-        if (voiceName) metaItems.push("Voice: " + voiceName);
-      }
+      if (ep.pages_read) metaItems.push("Continuous audiobook excerpt");
+      else metaItems.push("Audiobook excerpt");
       const src = episodeAudioSrc(ep, lang, gender);
       const playBtn = el("button", {
         type: "button", class: "episode-play", "data-episode-key": key,
@@ -626,8 +634,8 @@
       playBtn.addEventListener("click", () => togglePodcastEpisode(ep, key, src));
       list.appendChild(el("li", { class: "episode" }, [
         el("div", { class: "episode-main" }, [
-          el("strong", { class: "episode-title", dir: "auto", text: title }),
-          metaItems.length ? el("span", { class: "episode-meta", text: metaItems.join(" · "), dir: "auto" }) : null
+          el("strong", { class: "episode-title", dir: contentDirection(lang), lang: lang, text: title }),
+          metaItems.length ? el("span", { class: "episode-meta", text: metaItems.join(" · ") }) : null
         ]),
         src ? el("a", {
           class: "episode-link", href: src, target: "_blank", rel: "noopener",
@@ -704,12 +712,12 @@
     els.readerListen.disabled = true;
     els.readerListen.textContent = "Loading…";
     if (els.readerAudioWrap) els.readerAudioWrap.hidden = false;
-    if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Generating audio for page " + r.page + "…";
+    if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Generating audiobook excerpt from page " + r.page + "…";
     let objectUrl = null;
     let applied = false;
     try {
       objectUrl = await fetchTtsBlob({
-        lang: r.lang, gender: state.profile.gender, book_id: r.bookId, page: r.page
+        lang: r.lang, gender: state.profile.gender, book_id: r.bookId, page: r.page, pages: 3
       }, controller.signal);
       const current = state.reader;
       if (state.readerAudio.controller !== controller || !current ||
@@ -724,7 +732,7 @@
       audio.src = objectUrl;
       els.readerListen.disabled = false;
       els.readerListen.textContent = "▶ Listen";
-      if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Loading audio for page " + r.page + "…";
+      if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Loading audiobook excerpt…";
       await audio.play();
     } catch (err) {
       if (err && err.name === "AbortError") return;
@@ -783,10 +791,19 @@
 
   const labelFor = (map, key) => map[key] || key || "—";
 
+  function isRtlLang(lang) {
+    return lang === "ur" || lang === "ar";
+  }
+
+  function contentDirection(lang) {
+    return isRtlLang(lang) ? "rtl" : "ltr";
+  }
+
   function setDirection(lang) {
-    const rtl = lang === "ur" || lang === "ar";
-    document.documentElement.lang = lang;
-    document.documentElement.dir = rtl ? "rtl" : "ltr";
+    // Keep the application chrome LTR; only book/reading content is RTL.
+    document.documentElement.dir = "ltr";
+    document.documentElement.dataset.catalogLang = lang || "ur";
+    document.body.dataset.lang = lang || "ur";
   }
 
   function renderTabs() {
@@ -798,14 +815,15 @@
       if (!info) continue;
       const btn = el("button", {
         type: "button", role: "tab", "aria-selected": code === state.lang ? "true" : "false",
+        "aria-label": (info.label || code) + ", " + Number(info.count || 0).toLocaleString() + " books",
         onclick: () => switchLanguage(code)
       }, [
-        info.label || code,
+        el("span", { class: "lang-label", lang: code, dir: contentDirection(code), text: info.label || code }),
         el("span", { class: "count", text: Number(info.count || 0).toLocaleString() })
       ]);
       els.tabs.appendChild(btn);
     }
-    if (stats.attribution) els.attribution.textContent = stats.attribution + ". Books are linked from their original sources; no book files are stored here.";
+    if (stats.attribution) els.attribution.textContent = stats.attribution + ". Online reading and listening use our own archived copies.";
     if (stats.updated) els.updated.textContent = "Catalog updated: " + stats.updated;
   }
 
@@ -894,8 +912,8 @@
       onclick: () => openReader(item.lang, item.book_id),
       onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openReader(item.lang, item.book_id); } }
     }, [
-      el("h2", { text: item.title || item.book_id, dir: "auto" }),
-      item.author ? el("div", { class: "author", text: item.author, dir: "auto" }) : null,
+      el("h2", { text: item.title || item.book_id, dir: contentDirection(item.lang || state.lang), lang: item.lang || state.lang }),
+      item.author ? el("div", { class: "author", text: item.author, dir: contentDirection(item.lang || state.lang), lang: item.lang || state.lang }) : null,
       el("div", { class: "meta" }, badges),
       el("div", { class: "stats" }, [
         el("span", { text: Number(item.page_count || 0).toLocaleString() + " pages · " + Number(item.text_chars || 0).toLocaleString() + " chars" }),
@@ -1070,13 +1088,13 @@
           onclick: () => openReader(r.lang, r.book_id, state.q),
           onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openReader(r.lang, r.book_id, state.q); } }
         }, [
-          el("h2", { text: r.title || r.book_id, dir: "auto" }),
-          r.author ? el("div", { class: "author", text: r.author, dir: "auto" }) : null,
+          el("h2", { text: r.title || r.book_id, dir: contentDirection(r.lang || state.lang), lang: r.lang || state.lang }),
+          r.author ? el("div", { class: "author", text: r.author, dir: contentDirection(r.lang || state.lang), lang: r.lang || state.lang }) : null,
           el("div", { class: "meta" }, [
             el("span", { class: "badge read", text: "Read online" }),
             r.fann ? el("span", { class: "badge", text: labelFor(FANN_LABELS, r.fann) }) : null
           ]),
-          el("p", { class: "snippet", dir: "auto" }, [snippetNode(r.snippet)])
+          el("p", { class: "snippet", dir: contentDirection(r.lang || state.lang), lang: r.lang || state.lang }, [snippetNode(r.snippet)])
         ]);
         frag.appendChild(card);
       }
@@ -1109,8 +1127,8 @@
       onclick: () => openBook(book),
       onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openBook(book); } }
     }, [
-      el("h2", { text: book.title || book.alt_title || book.book_id, dir: "auto" }),
-      book.author ? el("div", { class: "author", text: book.author, dir: "auto" }) : null,
+      el("h2", { text: book.title || book.alt_title || book.book_id, dir: contentDirection(book.lang || state.lang), lang: book.lang || state.lang }),
+      book.author ? el("div", { class: "author", text: book.author, dir: contentDirection(book.lang || state.lang), lang: book.lang || state.lang }) : null,
       el("div", { class: "meta" }, badges),
       el("div", { class: "stats" }, [
         el("span", { text: Number(book.downloads || 0).toLocaleString() + " views/downloads" }),
@@ -1175,7 +1193,7 @@
       ["Records in this language", Number(author.total || 0).toLocaleString()]
     ].filter(([, v]) => v !== undefined && v !== null && v !== "");
     const nodes = [
-      el("h2", { id: "modalTitle", text: author.author, dir: "auto" }),
+      el("h2", { id: "modalTitle", text: author.author, dir: contentDirection(state.lang), lang: state.lang }),
       el("dl", null, rows.flatMap(([dt, dd]) => [el("dt", { text: dt }), el("dd", { text: String(dd), dir: "auto" })])),
     ];
     if (author.works && author.works.length) {
@@ -1222,10 +1240,10 @@
     if (book.maslak) badges.push(el("span", { class: "badge neutral", text: labelFor(MASLAK_LABELS, book.maslak) }));
 
     const nodes = [
-      el("h2", { id: "modalTitle", text: book.title || book.alt_title || book.book_id, dir: "auto" }),
-      book.author ? el("p", { class: "sub", dir: "auto" }, [
+      el("h2", { id: "modalTitle", text: book.title || book.alt_title || book.book_id, dir: contentDirection(lang), lang: lang }),
+      book.author ? el("p", { class: "sub", dir: contentDirection(lang), lang: lang }, [
         book.library_only
-          ? el("span", { class: "author-plain", text: book.author, dir: "auto" })
+          ? el("span", { class: "author-plain", text: book.author })
           : el("button", { type: "button", class: "author-link", text: book.author, onclick: () => openAuthor(book.author) })
       ]) : null,
       badges.length ? el("div", { class: "modal-badges" }, badges) : null,
@@ -1307,10 +1325,13 @@
     r.pageCount = data.page_count;
     r.meta = data.book;
     els.readerTitle.textContent = data.book.title || data.book.book_id;
-    els.readerTitle.dir = "auto";
+    els.readerTitle.dir = contentDirection(r.lang);
+    els.readerTitle.lang = r.lang;
     els.readerAuthor.textContent = data.book.author || "";
-    els.readerAuthor.dir = "auto";
-    els.readerContent.dir = (r.lang === "ur" || r.lang === "ar") ? "rtl" : "ltr";
+    els.readerAuthor.dir = contentDirection(r.lang);
+    els.readerAuthor.lang = r.lang;
+    els.readerContent.dir = contentDirection(r.lang);
+    els.readerContent.lang = r.lang;
     els.readerContent.replaceChildren();
     if (data.image_available) {
       const img = el("img", {
@@ -1322,19 +1343,32 @@
       });
       els.readerContent.appendChild(img);
     }
-    els.readerContent.appendChild(el("div", { class: "reader-page-text", text: data.text || "" }));
+    const pageText = typeof data.text === "string" ? data.text : "";
+    const pageTextOk = data.text_ok !== undefined ? Boolean(data.text_ok) : Boolean(pageText.trim());
+    if (pageTextOk) {
+      els.readerContent.appendChild(el("div", { class: "reader-page-text", text: pageText }));
+    } else if (!data.image_available) {
+      els.readerContent.appendChild(el("div", { class: "reader-quality-warning" }, [
+        el("strong", { text: "This page's text layer is hard to read" }),
+        el("span", {
+          text: data.text_quality && data.text_quality !== "ok"
+            ? "The extracted text looks garbled (typically a legacy font or scan). Try the next page — or open the original PDF if needed."
+            : "No readable text was extracted for this page. Try the next page or open the original PDF if needed."
+        })
+      ]));
+    }
     els.readerPageInfo.textContent = "Page " + data.page.toLocaleString() + " of " + data.page_count.toLocaleString();
     els.readerPageBottom.textContent = "Page " + data.page.toLocaleString() + " / " + data.page_count.toLocaleString();
     els.readerPrev.disabled = !data.has_prev;
     els.readerNext.disabled = !data.has_next;
-    r.hasText = Boolean((data.text || "").trim());
+    r.hasText = pageTextOk;
     if (els.readerCopyNote) els.readerCopyNote.textContent = "Reading archived copy";
     els.readerSource.textContent = data.book.source
       ? "Reading archived copy · Original source: " + labelFor(SOURCE_LABELS, data.book.source)
       : "Reading archived copy";
     if (els.readerListen) {
       els.readerListen.disabled = !r.hasText;
-      els.readerListen.title = r.hasText ? "Listen to page " + data.page : "No extracted text to read on this page";
+      els.readerListen.title = r.hasText ? "Listen to a continuous audiobook excerpt starting at this page" : "No readable text on this page";
     }
     localStorage.setItem(`maktaba:progress:${r.lang}:${r.bookId}`, String(data.page));
     els.readerContent.scrollTop = 0;
@@ -1510,7 +1544,7 @@
       els.readerAudio.addEventListener("play", () => {
         if (!state.readerAudio.src) return;
         if (els.readerListen) els.readerListen.textContent = "⏸ Pause";
-        if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Playing page " + (state.reader ? state.reader.page : "") + ".";
+        if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Playing audiobook excerpt.";
       });
       els.readerAudio.addEventListener("pause", () => {
         if (!state.readerAudio.src || els.readerAudio.ended) return;

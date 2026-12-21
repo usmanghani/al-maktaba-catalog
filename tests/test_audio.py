@@ -217,10 +217,12 @@ class DailyReadingTests(unittest.TestCase):
         self.assertEqual(book["title"], book_row["title"])
         self.assertGreaterEqual(first["page"], 1)
         self.assertLessEqual(first["page"], book_row["page_count"])
-        self.assertEqual(
-            first["text"],
-            f"متن {book['book_id']} صفحہ {first['page']} کا مواد",
-        )
+        self.assertGreaterEqual(first["page_end"], first["page"])
+        self.assertGreaterEqual(first["pages_read"], 1)
+        self.assertTrue(first.get("audiobook_excerpt"))
+        self.assertTrue(first.get("word_count", 0) > 0)
+        self.assertIn(f"متن {book['book_id']} صفحہ {first['page']} کا مواد", first["text"])
+        self.assertNotIn("صفحہ: " + str(first["page"]), first["text"])
         self.assertIn(book["title"], first["attribution"])
 
     def test_daily_reading_changes_with_date_and_is_seeded(self):
@@ -254,7 +256,7 @@ class DailyReadingTests(unittest.TestCase):
             [
                 {"book_id": "empty1", "page_no": 1, "text": ""},
                 {"book_id": "empty1", "page_no": 2, "text": "  "},
-                {"book_id": "empty1", "page_no": 3, "text": "موجود متن"},
+                {"book_id": "empty1", "page_no": 3, "text": "یہ موجود متن اس کتاب میں ہے"},
             ],
             name="empty.sqlite",
         )
@@ -262,7 +264,7 @@ class DailyReadingTests(unittest.TestCase):
             reading = podcast.daily_reading(self.catalog, extra, f"2026-12-{day:02d}", "ur")
             self.assertEqual(reading["book"]["book_id"], "empty1")
             self.assertEqual(reading["page"], 3)
-            self.assertEqual(reading["text"], "موجود متن")
+            self.assertEqual(reading["text"], "یہ موجود متن اس کتاب میں ہے")
 
     def test_daily_reading_validates_date_and_lang(self):
         with self.assertRaises(ValueError):
@@ -289,8 +291,8 @@ class EpisodeAndRssTests(unittest.TestCase):
             }
         ]
         self.pages = [
-            {"book_id": "b1", "page_no": 1, "text": "First page & text."},
-            {"book_id": "b1", "page_no": 2, "text": "Second <page> text."},
+            {"book_id": "b1", "page_no": 1, "text": "یہ پہلا صفحہ کا متن ہے۔"},
+            {"book_id": "b1", "page_no": 2, "text": "یہ دوسرا صفحہ کا متن ہے۔"},
         ]
         self.library = make_library(self.root, self.books, self.pages)
         self.catalog = FakeCatalog([])
@@ -357,8 +359,9 @@ class EpisodeAndRssTests(unittest.TestCase):
         self.assertEqual(captured[0]["out_path"], str(self.base_dir / "daily" / "ur" / "female" / "2026-12-21.mp3"))
         script = captured[0]["text"]
         self.assertIn("Kitab & <Ahadith>", script)
-        self.assertTrue("First page & text." in script or "Second <page> text." in script)
-        self.assertEqual(captured[0]["text"].count("\n\n"), 3)
+        self.assertTrue("یہ پہلا صفحہ کا متن ہے۔" in script or "یہ دوسرا صفحہ کا متن ہے۔" in script)
+        self.assertGreaterEqual(captured[0]["text"].count("\n\n"), 3)
+        self.assertNotIn("Page 1", script)
 
         expected_keys = {
             "date", "lang", "gender", "voice", "title", "book_id", "page",
@@ -372,6 +375,12 @@ class EpisodeAndRssTests(unittest.TestCase):
         self.assertEqual(meta["title"], "Kitab & <Ahadith>")
         self.assertEqual(meta["book_id"], "b1")
         self.assertIn(meta["page"], (1, 2))
+        self.assertEqual(meta["kind"], "audiobook_excerpt")
+        self.assertGreaterEqual(meta["pages_read"], 1)
+        self.assertIn("page_end", meta)
+        self.assertIn("text", meta)
+        self.assertIn("book", meta)
+        self.assertTrue(meta["text"])
         self.assertEqual(meta["audio_file"], str(self.base_dir / "daily" / "ur" / "female" / "2026-12-21.mp3"))
         self.assertTrue(Path(meta["audio_file"]).exists())
         self.assertEqual(
@@ -387,6 +396,7 @@ class EpisodeAndRssTests(unittest.TestCase):
 
         episodes = podcast.list_episodes("ur", "female", str(self.base_dir))
         self.assertEqual([e["date"] for e in episodes], ["2026-12-21", "2026-12-20"])
+        self.assertNotIn("text", episodes[0])
         self.assertEqual(podcast.list_episodes("en", "male", str(self.base_dir)), [])
 
         # Corrupt/malformed metadata files are ignored.
@@ -515,7 +525,7 @@ class CliTests(unittest.TestCase):
             library = make_library(
                 root,
                 [{"book_id": "b1", "title": "Title One", "author": "Author", "page_count": 1}],
-                [{"book_id": "b1", "page_no": 1, "text": "Some text."}],
+                [{"book_id": "b1", "page_no": 1, "text": "یہ ایک کتاب کا متن ہے۔"}],
             )
             catalog_db = root / "catalog.sqlite"
             con = sqlite3.connect(str(catalog_db))

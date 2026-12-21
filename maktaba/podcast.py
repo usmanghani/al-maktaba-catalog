@@ -8,36 +8,42 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from maktaba import text as textlib
 from maktaba import tts
 
 DEFAULT_AUDIO_DIR = "/data/maktaba/audio"
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _PAGE_PROBES = 12
-_SCRIPT_TEXT_LIMIT = 4000
+_SCRIPT_TEXT_LIMIT = 6000
+_DAILY_TARGET_CHARS = 5200
+_DAILY_MAX_PAGES = 10
+_BOOK_PROBES = 30
 
 _SCRIPT_LINES = {
     "ur": {
-        "intro": "السلام علیکم! المکتبہ لائبریری کی روزانہ کی قرأت میں خوش آمدید۔",
+        "intro": "السلام علیکم! آج کی آڈیو کتاب میں خوش آمدید۔ آج ہم ایک مسلسل اقتباس سنیں گے۔",
         "no_text": "آج کے لیے متن دستیاب نہیں ہے۔",
-        "outro": "امید ہے یہ قرأت آپ کو پسند آئی۔ اللہ حافظ۔",
+        "outro": "امید ہے آج کا یہ اقتباس آپ کو پسند آیا۔ اللہ حافظ۔",
     },
     "ar": {
-        "intro": "السلام عليكم! أهلاً بكم في القراءة اليومية من مكتبة المکتبة.",
+        "intro": "السلام عليكم! أهلاً بكم في كتاب اليوم الصوتي. سنستمع اليوم إلى مقطع متصل من الكتاب.",
         "no_text": "لا يوجد نص متاح لهذا اليوم.",
         "outro": "شكراً لاستماعكم، وإلى اللقاء.",
     },
     "en": {
-        "intro": "Welcome to the Al-Maktaba Library daily reading.",
+        "intro": "Welcome to today's audiobook excerpt from the Al-Maktaba Library.",
         "no_text": "No reading text is available for today.",
         "outro": "Thank you for listening. See you tomorrow.",
     },
     "hi": {
-        "intro": "नमस्कार! अल-मकतबा लाइब्रेरी की दैनिक पठन में आपका स्वागत है।",
+        "intro": "नमस्कार! अल-मकतबा लाइब्रेरी की आज की ऑडियोबुक में आपका स्वागत है।",
         "no_text": "आज के लिए कोई पाठ उपलब्ध नहीं है।",
         "outro": "सुनने के लिए धन्यवाद। फिर मिलेंगे।",
     },
@@ -140,46 +146,123 @@ def _catalog_books(catalog: Any, lang: str) -> List[Dict[str, Any]]:
     return candidates
 
 
-def daily_reading(catalog: Any, library: Any, date_str: Optional[str] = None, lang: str = "ur") -> Dict[str, Any]:
-    """Deterministically pick a book page for a date/language.
+def _good_page_text(library: Any, lang: str, book_id: str, page_no: int) -> str:
+    """Return cleaned page text only when its script quality is acceptable."""
+    try:
+        page_obj = library.get_page(lang, book_id, page_no)
+    except (sqlite3.Error, OSError, AttributeError, ValueError, TypeError):
+        return ""
+    if not isinstance(page_obj, dict):
+        return ""
+    raw = str(page_obj.get("text") or "")
+    if not raw.strip():
+        return ""
+    cleaned = textlib.clean_page_text(raw, lang)
+    ok, _ = textlib.prose_quality(cleaned, lang)
+    return cleaned if ok and cleaned else ""
 
-    Prefers an ingested library book/page with text; falls back to a catalog
-    record with empty text when no library text exists. No network access.
+
+def _audiobook_excerpt(library: Any, lang: str, chosen: Dict[str, Any], date: str) -> Optional[Dict[str, Any]]:
+    book_id = str(chosen.get("book_id") or "")
+    page_count = max(1, int(chosen.get("page_count") or 1))
+    span = min(page_count, 12) if page_count > 24 else page_count
+    start_page = (_hash_int(f"{date}|{lang}|page|{book_id}") % span) + 1
+    # Keep enough room after the start page for a real multi-page excerpt.
+    if page_count > _DAILY_MAX_PAGES + 3:
+        start_page = min(start_page, max(1, page_count - _DAILY_MAX_PAGES + 1))
+    collected: List[str] = []
+    start_selected: Optional[int] = None
+    end_selected = start_page
+    max_scan = min(page_count - start_page + 1, _PAGE_PROBES + _DAILY_MAX_PAGES + 8)
+    initial_scan = 0
+    gap = 0
+    for page_no in range(start_page, start_page + max_scan):
+        if start_selected is None:
+            initial_scan += 1
+            if initial_scan > 12:
+                break
+        cleaned = _good_page_text(library, lang, book_id, page_no)
+        if not cleaned:
+            if start_selected is not None:
+                gap += 1
+                if gap >= 3:
+                    break
+            continue
+        gap = 0
+        if start_selected is None:
+            start_selected = page_no
+        collected.append(cleaned)
+        end_selected = page_no
+        if sum(len(p) for p in collected) >= _DAILY_TARGET_CHARS or len(collected) >= _DAILY_MAX_PAGES:
+            break
+    if start_selected is None or not collected:
+        return None
+    combined = textlib.combine_pages(collected, lang)
+    if not combined or not textlib.prose_quality(combined, lang)[0]:
+        return None
+    # Reject books whose "pages" are really cover/scan labels with almost no prose.
+    if len(collected) >= 4 and len(combined) < len(collected) * 100:
+        return None
+    return {
+        "page": int(start_selected),
+        "page_end": int(end_selected),
+        "pages_read": len(collected),
+        "text": combined,
+    }
+
+
+def daily_reading(catalog: Any, library: Any, date_str: Optional[str] = None, lang: str = "ur") -> Dict[str, Any]:
+    """Deterministically pick a continuous, readable audiobook excerpt.
+
+    The excerpt spans consecutive good-quality pages of one ingested book and
+    is cleaned into flowing prose (no page numbers or running headers).  If no
+    library text is readable it falls back to a catalog record with empty text.
     """
     date = _resolve_date(date_str)
     code = _validate_lang(lang)
 
     books = _library_books(library, code)
     if books:
-        digest = _hash_int(f"{date}|{code}|book")
-        chosen = books[digest % len(books)]
-        book_id = str(chosen.get("book_id") or "")
-        page_count = max(1, int(chosen.get("page_count") or 1))
-        start_page = (_hash_int(f"{date}|{code}|page") % page_count) + 1
-        text = ""
-        selected_page = start_page
-        for offset in range(min(page_count, _PAGE_PROBES)):
-            page_no = ((start_page - 1 + offset) % page_count) + 1
-            try:
-                page_obj = library.get_page(code, book_id, page_no)
-            except (sqlite3.Error, OSError, AttributeError, ValueError, TypeError):
-                page_obj = None
-            page_text = ""
-            if isinstance(page_obj, dict):
-                page_text = str(page_obj.get("text") or "").strip()
-            if page_text:
-                selected_page = page_no
-                text = page_text
+        # Prefer the cleanest extraction pipelines: VLM OCR, then pdftotext,
+        # then archive.org djvu OCR. Older OCR often has broken legacy glyphs.
+        rank = {"vlm_ocr": 0, "ocr": 1, "pdftotext": 2, "archive_djvu": 3}
+        grouped: Dict[int, List[Dict[str, Any]]] = {}
+        for b in books:
+            grouped.setdefault(rank.get(str(b.get("content_source") or ""), 4), []).append(b)
+        attempts = 0
+        best: Optional[Dict[str, Any]] = None
+        for group_rank in sorted(grouped):
+            group = grouped[group_rank]
+            digest = _hash_int(f"{date}|{code}|book|{group_rank}")
+            for attempt in range(len(group)):
+                chosen = group[(digest + attempt) % len(group)]
+                excerpt = _audiobook_excerpt(library, code, chosen, date)
+                attempts += 1
+                if excerpt:
+                    book = _normalize_book(chosen, code)
+                    candidate = {
+                        "date": date,
+                        "lang": code,
+                        "book": book,
+                        "page": excerpt["page"],
+                        "page_start": excerpt["page"],
+                        "page_end": excerpt["page_end"],
+                        "pages_read": excerpt["pages_read"],
+                        "text": excerpt["text"],
+                        "word_count": len(excerpt["text"].split()),
+                        "audiobook_excerpt": True,
+                        "attribution": _attribution(book),
+                    }
+                    if len(excerpt["text"]) >= 2000:
+                        return candidate
+                    if best is None or len(excerpt["text"]) > len(best.get("text", "")):
+                        best = candidate
+                if attempts >= _BOOK_PROBES:
+                    break
+            if attempts >= _BOOK_PROBES:
                 break
-        book = _normalize_book(chosen, code)
-        return {
-            "date": date,
-            "lang": code,
-            "book": book,
-            "page": int(selected_page),
-            "text": text,
-            "attribution": _attribution(book),
-        }
+        if best is not None:
+            return best
 
     catalog_books = _catalog_books(catalog, code)
     if catalog_books:
@@ -231,13 +314,31 @@ def _feed_url(lang: str, gender: str, base_url: str = "") -> str:
 
 
 def _truncate_text(text: str, limit: int = _SCRIPT_TEXT_LIMIT) -> str:
-    cleaned = " ".join((text or "").split())
+    # Preserve paragraph boundaries; trim only at a sentence or word boundary.
+    cleaned = re.sub(r"\n{3,}", "\n\n", (text or "").strip())
     if len(cleaned) <= limit:
         return cleaned
     cut = cleaned[:limit]
+    boundary = max(cut.rfind("۔"), cut.rfind("।"), cut.rfind("."), cut.rfind("؟"), cut.rfind("?"), cut.rfind("!"))
+    if boundary > limit * 0.6:
+        return cut[: boundary + 1].rstrip()
     if " " in cut:
         cut = cut.rsplit(" ", 1)[0]
-    return cut.rstrip() + " …"
+    return cut.rstrip() + "۔"
+
+
+def _probe_duration(path: Path) -> Optional[float]:
+    if not shutil.which("ffprobe") or not path.is_file():
+        return None
+    try:
+        proc = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15,
+        )
+        value = float(proc.stdout.decode("utf-8", "replace").strip())
+        return round(value, 1) if value > 0 else None
+    except Exception:
+        return None
 
 
 def _localized_lines(lang: str) -> Dict[str, str]:
@@ -271,7 +372,8 @@ def generate_daily_episode(
     author = str(book.get("author") or "")
     lines = _localized_lines(code)
     heading = f"{title} — {author}" if author else title
-    body = _truncate_text(str(reading.get("text") or "")) or lines["no_text"]
+    speech_text = textlib.clean_for_speech(str(reading.get("text") or ""), code)
+    body = _truncate_text(speech_text) or lines["no_text"]
     script = "\n\n".join([lines["intro"], heading, body, lines["outro"]])
 
     mp3_path = episode_path(code, normalized_gender, date, base_dir)
@@ -288,6 +390,15 @@ def generate_daily_episode(
         "title": title,
         "book_id": str(book.get("book_id") or ""),
         "page": int(reading.get("page") or 0),
+        "page_start": int(reading.get("page_start") or reading.get("page") or 0),
+        "page_end": int(reading.get("page_end") or reading.get("page") or 0),
+        "pages_read": int(reading.get("pages_read") or 0),
+        "kind": "audiobook_excerpt",
+        "audiobook_excerpt": True,
+        "word_count": int(reading.get("word_count") or len(body.split())),
+        "book": reading.get("book"),
+        "attribution": reading.get("attribution") or _attribution(book),
+        "text": body,
         "audio_file": str(mp3_path),
         "audio_url": audio_url,
         "feed_url": feed_url,
@@ -295,6 +406,10 @@ def generate_daily_episode(
     }
     if "duration" in result and result["duration"] is not None:
         metadata["duration"] = result["duration"]
+    else:
+        duration = _probe_duration(mp3_path)
+        if duration is not None:
+            metadata["duration"] = duration
 
     meta_path = mp3_path.with_suffix(".json")
     _write_json_atomic(meta_path, metadata)
@@ -321,6 +436,9 @@ def list_episodes(lang: str, gender: str, base_dir: str = DEFAULT_AUDIO_DIR) -> 
         episode["date"] = date
         episode.setdefault("lang", code)
         episode.setdefault("gender", normalized_gender)
+        # The excerpt text is stored on disk for /api/daily consistency but is
+        # not included in episode listings (keeps API/RSS payloads small).
+        episode.pop("text", None)
         if not episode.get("voice"):
             try:
                 episode["voice"] = tts.resolve_voice(code, normalized_gender)["voice"]
@@ -332,7 +450,7 @@ def list_episodes(lang: str, gender: str, base_dir: str = DEFAULT_AUDIO_DIR) -> 
             episode["feed_url"] = _feed_url(code, normalized_gender)
         if not episode.get("audio_file"):
             episode["audio_file"] = str(episode_path(code, normalized_gender, date, base_dir))
-        episode.setdefault("title", f"Daily Reading — {date}")
+        episode.setdefault("title", f"Audiobook Excerpt — {date}")
         episode.setdefault("book_id", "")
         episode.setdefault("page", 0)
         episodes.append(episode)
@@ -357,7 +475,7 @@ def render_rss(
     episodes = list_episodes(code, normalized_gender, base_dir)
     episodes.sort(key=lambda item: (str(item.get("date") or ""), str(item.get("audio_url") or "")), reverse=True)
 
-    channel_title = title or f"Al-Maktaba Daily Reading ({code.upper()} — {normalized_gender.title()})"
+    channel_title = title or f"Al-Maktaba Daily Audiobook ({code.upper()} — {normalized_gender.title()})"
     link = _join_url(base_url, f"/feed/{code}/{normalized_gender}.xml")
 
     rss = ET.Element("rss", {"version": "2.0"})
@@ -365,7 +483,8 @@ def render_rss(
     ET.SubElement(channel, "title").text = channel_title
     ET.SubElement(channel, "link").text = link
     ET.SubElement(channel, "description").text = (
-        f"Daily reading from the Al-Maktaba Library in {code} ({normalized_gender} voice)."
+        f"Daily audiobook excerpts from the Al-Maktaba Library in {code} ({normalized_gender} voice) — "
+        "continuous multi-page readings."
     )
     ET.SubElement(channel, "language").text = code
     ET.SubElement(channel, "generator").text = "Al-Maktaba podcast"
@@ -378,7 +497,7 @@ def render_rss(
         except OSError:
             length = 0
         audio_url = _join_url(base_url, f"/audio/daily/{code}/{normalized_gender}/{date}.mp3")
-        ep_title = _rss_text(episode.get("title")) or f"Daily Reading — {date}"
+        ep_title = _rss_text(episode.get("title")) or f"Audiobook Excerpt — {date}"
 
         item = ET.SubElement(channel, "item")
         ET.SubElement(item, "title").text = ep_title
@@ -395,9 +514,8 @@ def render_rss(
         if pub_date:
             ET.SubElement(item, "pubDate").text = pub_date
         description = ep_title
-        page = episode.get("page")
-        if page:
-            description += f" (page {page})"
+        if episode.get("kind") == "audiobook_excerpt" or episode.get("pages_read"):
+            description += " — continuous audiobook excerpt"
         ET.SubElement(item, "description").text = description
         ET.SubElement(
             item,

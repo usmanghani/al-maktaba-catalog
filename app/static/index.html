@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="ur" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Al-Maktaba Catalog</title>
-  <meta name="description" content="Searchable catalog of Al-Maktaba al-Basiqa — Urdu, Arabic, English and Hindi Islamic books, with daily reading, audio and an installable app.">
-  <meta name="theme-color" content="#0f5132" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#101713" media="(prefers-color-scheme: dark)">
+  <title>Al-Maktaba Catalog — Search, Read, Listen</title>
+  <meta name="description" content="A private, searchable library of Al-Maktaba al-Basiqa — browse thousands of Urdu, Arabic, English and Hindi Islamic books, read archived copies in beautiful Naskh and Nastaleeq typography, and listen to daily audiobook excerpts.">
+  <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1813" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -20,8 +20,12 @@
 <body>
   <header class="top">
     <div class="brand">
-      <h1 id="brandTitle">Al-Maktaba Catalog</h1>
-      <p id="brandSub">Searchable index of the Al-Maktaba al-Basiqa library</p>
+      <span class="brand-mark" aria-hidden="true">م</span>
+      <div class="brand-text">
+        <p class="brand-eyebrow">Private library · reader · audiobooks</p>
+        <h1 id="brandTitle">Al-Maktaba</h1>
+        <p id="brandSub">Search, read and listen to classical Islamic books</p>
+      </div>
     </div>
     <div class="top-actions">
       <button type="button" id="installBtn" class="install-btn" hidden aria-label="Install Al-Maktaba app">Install app</button>
@@ -32,18 +36,18 @@
   <main>
     <div class="home-grid">
       <section class="panel profile" id="profileSection" aria-labelledby="profileTitle">
-        <div class="panel-head">
+        <div class="panel-head profile-head">
           <div>
             <h2 id="profileTitle">Listening profile</h2>
-            <p class="panel-sub">Choose the voice gender for readings and audio. The server applies your choice to every listen.</p>
+            <p class="panel-sub">Choose the narrator voice for daily audiobooks and reading audio. The server applies it automatically.</p>
           </div>
           <span class="pill profile-badge" id="profileBadge" aria-live="polite">Male · Urdu</span>
         </div>
         <div class="profile-controls">
-          <span class="profile-label" id="genderLabel">Voice gender</span>
+          <span class="profile-label" id="genderLabel">Narrator voice</span>
           <div class="segmented" role="group" aria-labelledby="genderLabel">
-            <button type="button" id="genderMale" data-gender="male" aria-pressed="true">Male</button>
-            <button type="button" id="genderFemale" data-gender="female" aria-pressed="false">Female</button>
+            <button type="button" id="genderMale" data-gender="male" aria-pressed="true">Male voice</button>
+            <button type="button" id="genderFemale" data-gender="female" aria-pressed="false">Female voice</button>
           </div>
           <span class="profile-status" id="profileStatus" role="status" aria-live="polite"></span>
         </div>
@@ -53,8 +57,9 @@
       <section class="panel daily" id="dailySection" aria-labelledby="dailyTitle">
         <div class="panel-head">
           <div>
-            <h2 id="dailyTitle">Daily Reading</h2>
-            <p class="panel-sub" id="dailySub">Today's page from the library, read aloud in your chosen voice.</p>
+            <p class="eyebrow">Today's listening</p>
+            <h2 id="dailyTitle">Daily Audiobook</h2>
+            <p class="panel-sub" id="dailySub">A continuous excerpt from one book — read beautifully and narrated as an audiobook.</p>
           </div>
           <div class="panel-actions">
             <span class="pill" id="dailyDate"></span>
@@ -62,10 +67,10 @@
           </div>
         </div>
         <div class="daily-content" id="dailyContent" aria-live="polite">
-          <p class="loading">Loading today's reading…</p>
+          <p class="loading">Loading today's excerpt…</p>
         </div>
         <div class="audio-bar">
-          <button type="button" class="primary-btn" id="dailyListenBtn" disabled>▶ Listen</button>
+          <button type="button" class="primary-btn" id="dailyListenBtn" disabled>▶ Play audiobook</button>
           <audio id="dailyAudio" controls preload="none" hidden></audio>
           <span class="audio-status" id="dailyAudioStatus" role="status" aria-live="polite"></span>
         </div>
@@ -74,8 +79,9 @@
       <section class="panel podcast" id="podcastSection" aria-labelledby="podcastTitle">
         <div class="panel-head">
           <div>
-            <h2 id="podcastTitle">Daily Podcast</h2>
-            <p class="panel-sub">Subscribe to the daily episode or listen here while commuting or driving.</p>
+            <p class="eyebrow">Listen on the go</p>
+            <h2 id="podcastTitle">Audiobook Episodes</h2>
+            <p class="panel-sub">Daily narrated excerpts in your language and voice — subscribe or play right here.</p>
           </div>
           <div class="panel-actions">
             <a class="link-pill" id="podcastFeedLink" href="/feed/ur/male.xml" target="_blank" rel="noopener">RSS feed</a>
@@ -86,12 +92,18 @@
           <p class="podcast-now" id="podcastNow" aria-live="polite">Select an episode to play.</p>
         </div>
         <div class="episode-list" id="podcastEpisodes" aria-live="polite">
-          <p class="loading">Loading podcast episodes…</p>
+          <p class="loading">Loading audiobook episodes…</p>
         </div>
       </section>
     </div>
 
-    <h2 class="section-heading">Browse the catalog</h2>
+    <div class="browse-head">
+      <div>
+        <p class="eyebrow">The collection</p>
+        <h2 class="section-heading">Browse the library</h2>
+      </div>
+      <p class="browse-note">Search the full catalog or switch to <strong>Inside books</strong> to search readable copies.</p>
+    </div>
 
     <section class="controls" aria-label="Search and filters">
       <div class="search-row">
@@ -116,7 +128,7 @@
         <label>Source <select id="sourceFilter"></select></label>
         <label>Section <select id="sectionFilter"></select></label>
         <label class="readable-only"><input type="checkbox" id="readableOnly"> Readable only</label>
-        <button id="clearFilters" type="button" class="clear">Clear</button>
+        <button id="clearFilters" type="button" class="clear">Clear filters</button>
       </div>
     </section>
 
@@ -126,13 +138,13 @@
   </main>
 
   <footer>
-    <p id="attribution">Catalog data from Al-Maktaba al-Basiqa by Abu Ameer Khusraw. Books are linked from their original sources; no book files are stored here.</p>
+    <p id="attribution">Catalog metadata from Al-Maktaba al-Basiqa by Abu Ameer Khusraw. Online reading and listening use our own archived copies.</p>
     <p id="updated"></p>
   </footer>
 
   <div class="modal-backdrop" id="modalBackdrop" hidden>
     <article class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <button class="modal-close" id="modalClose" type="button" aria-label="Close">✕</button>
+      <button class="modal-close" id="modalClose" type="button" aria-label="Close">×</button>
       <div id="modalBody"></div>
     </article>
   </div>
@@ -146,7 +158,7 @@
           <p id="readerAuthor"></p>
           <p class="reader-copy-note" id="readerCopyNote">Reading archived copy</p>
         </div>
-        <button type="button" class="reader-close" id="readerClose" aria-label="Close reader">✕</button>
+        <button type="button" class="reader-close" id="readerClose" aria-label="Close reader">×</button>
       </header>
       <div class="reader-toolbar">
         <div class="reader-nav">
@@ -155,7 +167,7 @@
           <button type="button" id="readerNext">Next ›</button>
         </div>
         <div class="reader-tools">
-          <button type="button" id="readerListen" aria-label="Listen to this page">▶ Listen</button>
+          <button type="button" id="readerListen" aria-label="Listen to an audiobook excerpt from this page">▶ Listen</button>
           <button type="button" id="readerFontDown" aria-label="Smaller text">A−</button>
           <button type="button" id="readerFontUp" aria-label="Larger text">A+</button>
         </div>

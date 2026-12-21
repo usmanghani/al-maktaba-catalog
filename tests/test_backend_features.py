@@ -281,6 +281,37 @@ class BackendFeatureTests(unittest.TestCase):
         refreshed = self.get("/api/daily?lang=ur&gender=female", headers={"Cookie": "maktaba_gender=male"}).json()
         self.assertEqual(refreshed["audio_url"], f"/audio/daily/ur/male/{date_str}.mp3")
 
+        # When an episode snapshot exists, the API serves the exact narrated excerpt
+        # even if the library later changes.
+        meta_path = mp3.with_suffix(".json")
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "date": date_str,
+                    "lang": "ur",
+                    "gender": "male",
+                    "title": "Snapshot Book",
+                    "book": {"lang": "ur", "book_id": "snap-1", "title": "Snapshot Book", "author": "Author", "fann": "fiqh", "source": "archive"},
+                    "text": "یہ اسنیپ شاٹ کا مسلسل متن ہے۔",
+                    "page": 3,
+                    "page_start": 3,
+                    "page_end": 4,
+                    "pages_read": 2,
+                    "word_count": 5,
+                    "attribution": "Snapshot Book — Author · Al-Maktaba Library",
+                    "audio_url": f"/audio/daily/ur/male/{date_str}.mp3",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        snap = self.get("/api/daily?lang=ur&gender=male").json()
+        self.assertEqual(snap["book"]["title"], "Snapshot Book")
+        self.assertEqual(snap["text"], "یہ اسنیپ شاٹ کا مسلسل متن ہے۔")
+        self.assertEqual(snap["page_end"], 4)
+        self.assertEqual(snap["pages_read"], 2)
+        self.assertEqual(snap["audio_url"], f"/audio/daily/ur/male/{date_str}.mp3")
+
         self.assertEqual(self.get("/api/daily?lang=xx").status, 400)
 
     def test_tts_endpoint_gender_cache_and_errors(self):

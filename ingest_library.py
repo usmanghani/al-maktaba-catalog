@@ -150,6 +150,13 @@ def text_quality_ok(text: str, lang: str) -> Tuple[bool, str]:
         density = len(text) / pages
         if density < 180:
             return False, f"sparse_text:{density:.0f}c/page"
+    if lang in ("ur", "ar", "en"):
+        from maktaba.text import text_quality
+        ok, reason = text_quality(text, lang)
+        if not ok:
+            if reason == "no_text":
+                return False, "no_text"
+            return False, reason
     return True, ""
 
 

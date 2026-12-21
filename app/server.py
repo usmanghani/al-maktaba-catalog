@@ -56,6 +56,8 @@ CONTENT_TYPES = {
     ".mp3": "audio/mpeg",
     ".xml": "application/rss+xml; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
 }
 
 
@@ -455,6 +457,13 @@ class CatalogHandler(BaseHTTPRequestHandler):
             if data is None:
                 self._error(404, "book is not available for online reading")
                 return
+            from maktaba import text as textlib
+            cleaned = textlib.clean_page_text(str(data.get("text") or ""), data.get("book", {}).get("lang") or lang)
+            ok, reason = textlib.text_quality(cleaned, data.get("book", {}).get("lang") or lang)
+            data = dict(data)
+            data["text"] = cleaned if ok else ""
+            data["text_ok"] = bool(ok and cleaned)
+            data["text_quality"] = reason or "ok"
             self._json(data)
             return
         if path == "/api/page-image":
@@ -546,13 +555,46 @@ class CatalogHandler(BaseHTTPRequestHandler):
         if lang not in SUPPORTED_LANGS:
             raise ValueError(f"unsupported language: {lang}")
         gender = self._effective_gender(self._param(query, "gender"))
-        reading = podcast.daily_reading(self.catalog, self.library, lang=lang)
-        if not isinstance(reading, dict):
-            raise RuntimeError("daily_reading returned an invalid result")
-        date_str = str(reading.get("date") or _date.today().isoformat())
+        # If today's generated episode has a snapshot, serve the exact same
+        # excerpt so the displayed text always matches the narrated MP3 even
+        # while the library continues ingesting new books.
+        date_guess = _date.today().isoformat()
         audio_path = Path(
-            podcast.episode_path(lang, gender, date_str=date_str, base_dir=self.server.audio_dir)  # type: ignore[attr-defined]
+            podcast.episode_path(lang, gender, date_str=date_guess, base_dir=self.server.audio_dir)  # type: ignore[attr-defined]
         )
+        meta_path = audio_path.with_suffix(".json")
+        snapshot = None
+        if meta_path.is_file():
+            try:
+                raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(raw_meta, dict) and raw_meta.get("book") and isinstance(raw_meta.get("text"), str):
+                    snapshot = raw_meta
+            except (OSError, ValueError):
+                snapshot = None
+        if snapshot is not None:
+            reading = {
+                "date": str(snapshot.get("date") or date_guess),
+                "lang": lang,
+                "book": snapshot.get("book"),
+                "page": int(snapshot.get("page") or snapshot.get("page_start") or 0),
+                "page_start": int(snapshot.get("page_start") or snapshot.get("page") or 0),
+                "page_end": int(snapshot.get("page_end") or snapshot.get("page") or 0),
+                "pages_read": int(snapshot.get("pages_read") or 0),
+                "text": str(snapshot.get("text") or ""),
+                "word_count": int(snapshot.get("word_count") or 0),
+                "audiobook_excerpt": True,
+                "attribution": snapshot.get("attribution") or "",
+                "title": snapshot.get("title") or "",
+            }
+        else:
+            reading = podcast.daily_reading(self.catalog, self.library, lang=lang)
+            if not isinstance(reading, dict):
+                raise RuntimeError("daily_reading returned an invalid result")
+            date_str = str(reading.get("date") or date_guess)
+            audio_path = Path(
+                podcast.episode_path(lang, gender, date_str=date_str, base_dir=self.server.audio_dir)  # type: ignore[attr-defined]
+            )
+        date_str = str(reading.get("date") or date_guess)
         audio_url = f"/audio/daily/{lang}/{gender}/{date_str}.mp3" if audio_path.is_file() else None
         voice_info = tts.resolve_voice(lang, gender)
         payload: Dict[str, Any] = dict(reading)
@@ -563,6 +605,11 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "gender": gender,
                 "book": reading.get("book"),
                 "page": reading.get("page"),
+                "page_start": reading.get("page_start", reading.get("page")),
+                "page_end": reading.get("page_end", reading.get("page")),
+                "pages_read": reading.get("pages_read", 0),
+                "word_count": reading.get("word_count", 0),
+                "audiobook_excerpt": reading.get("audiobook_excerpt", True),
                 "text": reading.get("text", ""),
                 "attribution": reading.get("attribution", ""),
                 "voice": voice_info,
@@ -582,18 +629,41 @@ class CatalogHandler(BaseHTTPRequestHandler):
         gender = self._effective_gender(self._param(query, "gender"))
         text = self._param(query, "text")
         if text is None or text == "":
+            from maktaba import text as textlib
             book_id = self._param(query, "book_id")
             if not book_id:
                 raise ValueError("missing required parameter: text or book_id")
             try:
                 page = int(self._param(query, "page", "1") or "1")
+                pages = int(self._param(query, "pages", "1") or "1")
             except ValueError:
-                raise ValueError("page must be an integer")
-            data = self.library.get_page(lang, book_id, page)
-            if data is None:
-                self._error(404, "book is not available for online reading")
+                raise ValueError("page and pages must be integers")
+            pages = max(1, min(pages, 5))
+            page_texts: List[str] = []
+            started = False
+            for offset in range(pages):
+                data = self.library.get_page(lang, book_id, page + offset)
+                if data is None:
+                    if offset == 0:
+                        self._error(404, "book is not available for online reading")
+                        return
+                    break
+                raw_page = str(data.get("text") or "")
+                cleaned_page = textlib.clean_page_text(raw_page, lang, for_speech=True)
+                ok, _ = textlib.text_quality(cleaned_page, lang)
+                if ok and cleaned_page:
+                    started = True
+                    page_texts.append(cleaned_page)
+                elif started:
+                    break
+            if not page_texts:
+                self._error(404, "no readable text available for speech on this page")
                 return
-            text = data.get("text") or ""
+            text = textlib.combine_pages(page_texts, lang) if len(page_texts) > 1 else page_texts[0]
+            if len(text) > TTS_MAX_CHARS:
+                cut = text[:TTS_MAX_CHARS]
+                boundary = max(cut.rfind("۔"), cut.rfind("।"), cut.rfind("."), cut.rfind("؟"), cut.rfind("?"), cut.rfind("!"))
+                text = cut[: boundary + 1] if boundary > TTS_MAX_CHARS * 0.5 else cut
         if len(text) > TTS_MAX_CHARS:
             raise ValueError(f"text must be at most {TTS_MAX_CHARS} characters")
         if not text.strip():
@@ -859,9 +929,9 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "Disallow: /api/podcast/episodes\n"
                 "Disallow: /api/notebook/export\n"
                 "Disallow: /mcp\n"
-                "# Reading uses our archived copies page-by-page through the interactive reader.\n"
+                "# Reader pages and multi-page audiobook narration use our archived copies.\n"
                 "# Notebook exports are user-initiated for NotebookLM import, not for crawlers.\n"
-                "# Audio feeds are public at /feed/<lang>/<male|female>.xml; TTS is interactive only.\n"
+                "# Daily audiobook RSS feeds are public at /feed/<lang>/<male|female>.xml; live TTS is interactive only.\n"
             )
             self._send(200, body.encode("utf-8"), "text/plain; charset=utf-8")
             return
@@ -871,11 +941,13 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "> Searchable catalog of Islamic books with an interactive reader backed by our own archived copies in private S3.\n\n"
                 "Catalog metadata is public: GET /api/books, /api/book, /api/author, /api/authors, /api/stats, /api/languages, /api/filters.\n"
                 "Reading uses our archived copies: GET /api/book returns readable/own_copy/page_count; the interactive reader "
-                "is GET /api/reader?lang=<ur|ar|en|hi>&id=<book_id>&page=<n> and serves page-by-page text (and page images for OCR books).\n"
+                "is GET /api/reader?lang=<ur|ar|en|hi>&id=<book_id>&page=<n> and serves cleaned page text + page images for OCR books. "
+                "Typography uses local Naskh (Amiri) for Arabic, Nastaleeq (Jameel Noori) for Urdu, and Noto Sans Devanagari for Hindi.\n"
                 "Mobile/PWA: installable app at / with manifest at /manifest.webmanifest, service worker /sw.js, offline page /offline.html.\n"
-                "Daily reading and audio podcast: GET /api/daily, GET /api/podcast/episodes, HTML5 audio/TTS via interactive /api/tts, "
-                "and RSS podcast feeds at /feed/<lang>/<male|female>.xml. User profile gender (POST /api/profile) enforces male voices "
-                "for male profiles and female voices for female profiles across TTS/podcast endpoints.\n"
+                "Daily audiobook and podcast: GET /api/daily returns a continuous multi-page excerpt (no page numbers or running headers); "
+                "GET /api/podcast/episodes lists full audiobook-style daily MP3 excerpts; interactive /api/tts narrates continuous "
+                "multi-page chunks for the reader; RSS feeds at /feed/<lang>/<male|female>.xml. User profile gender (POST /api/profile) "
+                "enforces male voices for male profiles and female voices for female profiles across TTS/podcast endpoints.\n"
                 "AI integrations: OpenAPI 3.1 at /openapi.json, ChatGPT plugin manifest at /.well-known/ai-plugin.json, "
                 "MCP manifest at /.well-known/mcp.json, discovery at /api/mcp/discover, and MCP JSON-RPC 2.0 over HTTP at POST /mcp "
                 "(tools: search_books, get_book, get_stats, list_filters, list_authors, get_author, search_library, get_library_book, "
@@ -923,11 +995,16 @@ class CatalogHandler(BaseHTTPRequestHandler):
             if not file_path.is_file():
                 file_path = STATIC_DIR / name
         elif path.startswith("/static/"):
-            name = path[len("/static/"):]
-            if "/" in name or "\\" in name or name.startswith("."):
+            name = unquote(path[len("/static/"):])
+            parts = name.split("/") if name else []
+            if not parts or any(part in ("", ".", "..") or part.startswith(".") or "\\" in part for part in parts):
                 self._error(404, "not found")
                 return
-            file_path = STATIC_DIR / name
+            static_root = STATIC_DIR.resolve()
+            file_path = static_root.joinpath(*parts).resolve()
+            if file_path != static_root and static_root not in file_path.parents:
+                self._error(404, "not found")
+                return
         else:
             self._error(404, "not found")
             return

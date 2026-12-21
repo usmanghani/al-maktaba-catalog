@@ -1,6 +1,6 @@
 /* Al-Maktaba PWA service worker: caches the app shell, serves static assets
    cache-first, APIs network-first, and falls back to the offline page. */
-const CACHE_NAME = "maktaba-shell-v1";
+const CACHE_NAME = "maktaba-shell-v2";
 const OFFLINE_URL = "/offline.html";
 const APP_SHELL = [
   "/",
@@ -135,7 +135,7 @@ self.addEventListener("fetch", (event) => {
   }
   if (path === "/manifest.webmanifest" || path.startsWith("/static/") || path === "/sw.js" ||
       path === OFFLINE_URL || path === "/icon.svg" || path.startsWith("/icons/")) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(networkFirst(request));
     return;
   }
   if (request.mode === "navigate") {
