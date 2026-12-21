@@ -185,6 +185,9 @@ components run as enabled systemd services (`deploy/`):
   (`__discover__:<source>`) which write bounded probe manifests to `s3://.../sources/<source>/discovery.json`.
 - omp plugin `plugins/omp/maktaba-swarm.js` (copied to `~/.omp/agent/extensions/`) shows queue/worker
   status in the status line; agent skill `maktaba-ingest-swarm` documents checks and recovery.
+- OCR eval set + benchmark: `eval/ocr_benchmark/` (8 real library pages + refs, manifest with S3
+  keys/PDF pages) and `benchmark_ocr.py` (CER/WER, latency, actual OpenRouter usage/cost, Pareto
+  frontier + top-two selection; requires OpenRouter key). Run `python3 benchmark_ocr.py`.
 - Architecture: `docs/INFRA_REPORT.md` (launch/ops/data/source/stat report) and
   `docs/DURABLE_WORKFLOWS.md` (simplified Temporal/DBOS-on-AWS design).
 
@@ -269,7 +272,7 @@ Tests build small fixture catalog + library databases (including Urdu/Arabic sea
 optional fields, filters, pagination, validation, curated authors/variants, source URLs, paged
 reader/in-book search/full-text search) and exercise the query layers, HTTP API over a real
 socket, queue leases/retry/throttling/stats, text quality gates, and the MCP server over stdio.
-Current suite: 29 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`).
+Current suite: 33 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`, `tests/test_benchmark.py`).
 
 ## Data source & attribution
 
