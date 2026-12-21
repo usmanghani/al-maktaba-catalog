@@ -8,15 +8,21 @@ Standard library only (no dependencies). Run:
 from __future__ import annotations
 
 import argparse
+import importlib
+import hashlib
 import json
 import mimetypes
 import os
+import re
+import sqlite3
 import sys
+import threading
 import traceback
+from datetime import date as _date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Optional
-from urllib.parse import parse_qs, urlsplit
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import parse_qs, unquote, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -27,15 +33,58 @@ from maktaba.library import Library  # noqa: E402
 from maktaba.search import get_search_client  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+PLUGINS_DIR = REPO_ROOT / "plugins"
+
+DEFAULT_AUDIO_DIR = "/data/maktaba/audio"
+DEFAULT_BASE_URL = "http://127.0.0.1:8080"
+SUPPORTED_LANGS = ("ur", "ar", "en", "hi")
+GENDERS = ("male", "female")
+PROFILE_MAX_AGE = 31536000
+TTS_MAX_CHARS = 5000
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/manifest+json",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".ico": "image/x-icon",
+    ".mp3": "audio/mpeg",
+    ".xml": "application/rss+xml; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
 }
+
+
+def parse_byte_range(value: str, size: int) -> Optional[Tuple[int, int]]:
+    """Parse a single HTTP Range header. Returns (start, end) inclusive or None."""
+    value = (value or "").strip()
+    if not value.lower().startswith("bytes=") or size <= 0:
+        return None
+    spec = value[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_s, end_s = spec.split("-", 1)
+    try:
+        if start_s == "":
+            if end_s == "":
+                return None
+            suffix = int(end_s)
+            if suffix <= 0:
+                return None
+            start = max(0, size - suffix)
+            end = size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= size or end < start:
+        return None
+    return start, min(end, size - 1)
 
 
 class CatalogHandler(BaseHTTPRequestHandler):
@@ -60,30 +109,109 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
-    def _send(self, status: int, body: bytes, content_type: str, extra: Optional[Dict[str, str]] = None) -> None:
+    def _begin_response(
+        self,
+        status: int,
+        content_type: str,
+        content_length: int,
+        extra: Optional[Dict[str, Any]] = None,
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(content_length))
+        cache_override = bool(extra and any(str(key).lower() == "cache-control" for key in extra))
+        if not cache_override:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         # Full-text reader/search payloads are for interactive reading, not bulk indexing.
         # Public catalog metadata/SSR pages remain indexable; see /robots.txt and /llms.txt.
         if (self.path.startswith("/api/reader") or self.path.startswith("/api/library/search")
-                or self.path.startswith("/api/page-image")):
+                or self.path.startswith("/api/page-image") or self.path.startswith("/api/notebook/export")):
             self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
         if extra:
             for key, value in extra.items():
-                self.send_header(key, value)
+                if isinstance(value, (list, tuple)):
+                    for item in value:
+                        self.send_header(key, str(item))
+                else:
+                    self.send_header(key, str(value))
         self.end_headers()
+
+    def _send(self, status: int, body: bytes, content_type: str, extra: Optional[Dict[str, Any]] = None) -> None:
+        self._begin_response(status, content_type, len(body), extra)
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _json(self, payload: Any, status: int = 200) -> None:
+    def _json(self, payload: Any, status: int = 200, extra: Optional[Dict[str, Any]] = None) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self._send(status, body, "application/json; charset=utf-8")
+        self._send(status, body, "application/json; charset=utf-8", extra=extra)
 
     def _error(self, status: int, message: str) -> None:
         self._json({"error": message}, status=status)
+
+    def _base_url(self) -> str:
+        host = (self.headers.get("Host") or "").strip()
+        if not host:
+            return DEFAULT_BASE_URL
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip().lower()
+        if proto not in ("http", "https"):
+            proto = "https" if "trycloudflare.com" in host.lower() else "http"
+        return f"{proto}://{host}".rstrip("/")
+
+    def _cookies(self) -> Dict[str, str]:
+        result: Dict[str, str] = {}
+        raw = self.headers.get("Cookie") or ""
+        for part in raw.split(";"):
+            key, sep, value = part.strip().partition("=")
+            if not sep:
+                continue
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] == '"':
+                value = value[1:-1]
+            if key:
+                result[key] = unquote(value)
+        return result
+
+    def _cookie_gender(self) -> Optional[str]:
+        value = (self._cookies().get("maktaba_gender") or "").strip().lower()
+        return value if value in GENDERS else None
+
+    def _cookie_lang(self) -> Optional[str]:
+        value = (self._cookies().get("maktaba_lang") or "").strip().lower()
+        return value if value in SUPPORTED_LANGS else None
+
+    def _profile(self) -> Dict[str, str]:
+        return {
+            "gender": self._cookie_gender() or "male",
+            "language": self._cookie_lang() or "ur",
+        }
+
+    def _read_json(self, max_bytes: int = 1024 * 1024) -> Any:
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            raise ValueError("missing Content-Length")
+        try:
+            length = int(raw_len)
+        except (TypeError, ValueError):
+            raise ValueError("invalid Content-Length")
+        if length < 0:
+            raise ValueError("invalid Content-Length")
+        if length > max_bytes:
+            self.close_connection = True
+            raise ValueError("request body too large")
+        raw = self.rfile.read(length) if length else b""
+        if not raw.strip():
+            raise ValueError("empty JSON body")
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"invalid JSON: {exc}")
+
+    def _effective_gender(self, requested: Optional[str]) -> str:
+        from maktaba import tts
+
+        return tts.effective_gender(self._cookie_gender(), requested)
 
     @staticmethod
     def _param(query: Dict[str, list], name: str, default: Optional[str] = None) -> Optional[str]:
@@ -95,8 +223,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -114,6 +242,30 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 self._serve_static(path)
         except ValueError as exc:
             self._error(400, str(exc))
+        except RuntimeError as exc:
+            self._error(500, str(exc) or "internal server error")
+        except BrokenPipeError:
+            pass
+        except Exception:  # pragma: no cover - defensive
+            traceback.print_exc()
+            self._error(500, "internal server error")
+
+    def do_POST(self) -> None:  # noqa: N802
+        parts = urlsplit(self.path)
+        path = parts.path
+        try:
+            if path == "/api/profile":
+                self._handle_profile_post()
+            elif path == "/mcp":
+                self._handle_mcp_post()
+            elif path.startswith("/api/"):
+                self._error(404, "unknown API endpoint")
+            else:
+                self._error(404, "not found")
+        except ValueError as exc:
+            self._error(400, str(exc))
+        except RuntimeError as exc:
+            self._error(500, str(exc) or "internal server error")
         except BrokenPipeError:
             pass
         except Exception:  # pragma: no cover - defensive
@@ -122,6 +274,24 @@ class CatalogHandler(BaseHTTPRequestHandler):
 
     # -- API ---------------------------------------------------------------
     def _handle_api(self, path: str, query: Dict[str, list]) -> None:
+        if path == "/api/profile":
+            self._json(self._profile())
+            return
+        if path == "/api/daily":
+            self._handle_daily(query)
+            return
+        if path == "/api/tts":
+            self._handle_tts(query)
+            return
+        if path == "/api/podcast/episodes":
+            self._handle_podcast_episodes(query)
+            return
+        if path == "/api/notebook/export":
+            self._handle_notebook_export(query)
+            return
+        if path == "/api/mcp/discover":
+            self._handle_mcp_discover()
+            return
         if path == "/api/health":
             stats = self.catalog.stats()
             self._json(
@@ -178,10 +348,55 @@ class CatalogHandler(BaseHTTPRequestHandler):
             if not book_id:
                 raise ValueError("missing required parameter: id")
             book = self.catalog.get_book(lang, book_id)
+            lib_book = self.library.get_book(lang, book_id)
             if book is None:
-                self._error(404, "book not found")
+                if lib_book is None:
+                    self._error(404, "book not found")
+                    return
+                source_page = lib_book.get("source_page") or ""
+                source_pdf = lib_book.get("source_pdf") or ""
+                if not source_pdf:
+                    # Library.get_book() omits source_pdf from its metadata projection.
+                    try:
+                        with self.library._connect() as con:  # type: ignore[attr-defined]
+                            row = con.execute(
+                                "SELECT source_pdf FROM library WHERE lang = ? AND book_id = ?",
+                                (lang, book_id),
+                            ).fetchone()
+                        if row is not None:
+                            source_pdf = row["source_pdf"] or ""
+                    except (AttributeError, OSError, sqlite3.Error):
+                        source_pdf = source_pdf or ""
+                self._json(
+                    {
+                        "lang": lib_book.get("lang") or lang,
+                        "book_id": lib_book.get("book_id") or book_id,
+                        "title": lib_book.get("title") or "",
+                        "author": lib_book.get("author") or "",
+                        "fann": lib_book.get("fann") or "",
+                        "maslak": lib_book.get("maslak") or "",
+                        "century": lib_book.get("century"),
+                        "source": lib_book.get("source") or "",
+                        "source_page": source_page,
+                        "source_pdf": source_pdf,
+                        "url": source_page,
+                        "pdf": source_pdf,
+                        "reader": "",
+                        "readable": True,
+                        "library_only": True,
+                        "copies": [],
+                        "page_count": int(lib_book.get("page_count") or 0),
+                        "content_source": lib_book.get("content_source") or "",
+                    }
+                )
                 return
-            book["readable"] = self.library.get_book(lang, book_id) is not None
+            if lib_book is not None:
+                book["readable"] = True
+                book["page_count"] = int(lib_book.get("page_count") or 0)
+                book["content_source"] = lib_book.get("content_source") or ""
+                book["own_copy"] = True
+            else:
+                book["readable"] = False
             self._json(book)
             return
         if path == "/api/authors":
@@ -197,9 +412,23 @@ class CatalogHandler(BaseHTTPRequestHandler):
             lang = self._param(query, "lang") or None
             try:
                 limit = int(self._param(query, "limit", "100") or "100")
+                offset = int(self._param(query, "offset", "0") or "0")
             except ValueError:
-                raise ValueError("limit must be an integer")
-            self._json({"total": self.library.count(), "books": self.library.list_books(lang, limit)})
+                raise ValueError("limit and offset must be integers")
+            if offset < 0:
+                raise ValueError("offset must be >= 0")
+            limit = max(1, min(limit, 500))
+            total = self.library.count()
+            total_in_language = len(self.library.keys(lang)) if lang else total
+            self._json(
+                {
+                    "total": total,
+                    "total_in_language": total_in_language,
+                    "limit": limit,
+                    "offset": offset,
+                    "books": self.library.list_books(lang, limit, offset),
+                }
+            )
             return
         if path == "/api/library/search":
             q = self._param(query, "q")
@@ -289,6 +518,313 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
         self._error(404, "unknown API endpoint")
 
+    def _handle_profile_post(self) -> None:
+        data = self._read_json(max_bytes=64 * 1024)
+        if not isinstance(data, dict):
+            raise ValueError("JSON body must be an object")
+        profile = self._profile()
+        if "gender" in data:
+            gender = data["gender"]
+            if not isinstance(gender, str) or gender.strip().lower() not in GENDERS:
+                raise ValueError("gender must be 'male' or 'female'")
+            profile["gender"] = gender.strip().lower()
+        if "language" in data:
+            language = data["language"]
+            if not isinstance(language, str) or language.strip().lower() not in SUPPORTED_LANGS:
+                raise ValueError("language must be one of: ur, ar, en, hi")
+            profile["language"] = language.strip().lower()
+        cookies = [
+            f"maktaba_gender={profile['gender']}; Path=/; SameSite=Lax; Max-Age={PROFILE_MAX_AGE}",
+            f"maktaba_lang={profile['language']}; Path=/; SameSite=Lax; Max-Age={PROFILE_MAX_AGE}",
+        ]
+        self._json(profile, extra={"Set-Cookie": cookies})
+
+    def _handle_daily(self, query: Dict[str, list]) -> None:
+        from maktaba import podcast, tts
+
+        lang = (self._param(query, "lang") or self._cookie_lang() or "ur").strip().lower()
+        if lang not in SUPPORTED_LANGS:
+            raise ValueError(f"unsupported language: {lang}")
+        gender = self._effective_gender(self._param(query, "gender"))
+        reading = podcast.daily_reading(self.catalog, self.library, lang=lang)
+        if not isinstance(reading, dict):
+            raise RuntimeError("daily_reading returned an invalid result")
+        date_str = str(reading.get("date") or _date.today().isoformat())
+        audio_path = Path(
+            podcast.episode_path(lang, gender, date_str=date_str, base_dir=self.server.audio_dir)  # type: ignore[attr-defined]
+        )
+        audio_url = f"/audio/daily/{lang}/{gender}/{date_str}.mp3" if audio_path.is_file() else None
+        voice_info = tts.resolve_voice(lang, gender)
+        payload: Dict[str, Any] = dict(reading)
+        payload.update(
+            {
+                "date": date_str,
+                "lang": lang,
+                "gender": gender,
+                "book": reading.get("book"),
+                "page": reading.get("page"),
+                "text": reading.get("text", ""),
+                "attribution": reading.get("attribution", ""),
+                "voice": voice_info,
+                "voice_name": voice_info.get("voice") if isinstance(voice_info, dict) else voice_info,
+                "audio_url": audio_url,
+                "feed_url": f"/feed/{lang}/{gender}.xml",
+            }
+        )
+        self._json(payload)
+
+    def _handle_tts(self, query: Dict[str, list]) -> None:
+        from maktaba import tts
+
+        lang = (self._param(query, "lang") or self._cookie_lang() or "ur").strip().lower()
+        if lang not in SUPPORTED_LANGS:
+            raise ValueError(f"unsupported language: {lang}")
+        gender = self._effective_gender(self._param(query, "gender"))
+        text = self._param(query, "text")
+        if text is None or text == "":
+            book_id = self._param(query, "book_id")
+            if not book_id:
+                raise ValueError("missing required parameter: text or book_id")
+            try:
+                page = int(self._param(query, "page", "1") or "1")
+            except ValueError:
+                raise ValueError("page must be an integer")
+            data = self.library.get_page(lang, book_id, page)
+            if data is None:
+                self._error(404, "book is not available for online reading")
+                return
+            text = data.get("text") or ""
+        if len(text) > TTS_MAX_CHARS:
+            raise ValueError(f"text must be at most {TTS_MAX_CHARS} characters")
+        if not text.strip():
+            raise ValueError("text is empty")
+        voice = (tts.resolve_voice(lang, gender) or {}).get("voice")
+        if not voice:
+            raise RuntimeError("no voice available for requested language/gender")
+        digest = hashlib.sha256((voice + text).encode("utf-8")).hexdigest()
+        audio_dir = Path(self.server.audio_dir)  # type: ignore[attr-defined]
+        cache_dir = audio_dir / "cache"
+        cache_path = cache_dir / f"{digest}.mp3"
+        if not cache_path.is_file():
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            tmp_path = cache_dir / f".{digest}.{os.getpid()}.{threading.get_ident()}.tmp.mp3"
+            try:
+                tts.synthesize(text, lang, gender, str(tmp_path))
+                os.replace(tmp_path, cache_path)
+            except Exception as exc:
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+                if isinstance(exc, (ValueError, KeyError)):
+                    raise
+                raise RuntimeError(str(exc) or "speech synthesis failed")
+        body = cache_path.read_bytes()
+        self._send(200, body, "audio/mpeg", extra={"Cache-Control": "public, max-age=86400"})
+
+    def _handle_podcast_episodes(self, query: Dict[str, list]) -> None:
+        from maktaba import podcast
+
+        lang = (self._param(query, "lang") or self._cookie_lang() or "ur").strip().lower()
+        if lang not in SUPPORTED_LANGS:
+            raise ValueError(f"unsupported language: {lang}")
+        gender = self._effective_gender(self._param(query, "gender"))
+        episodes = podcast.list_episodes(lang, gender, base_dir=self.server.audio_dir)  # type: ignore[attr-defined]
+        self._json({"lang": lang, "gender": gender, "episodes": episodes, "count": len(episodes)})
+
+    def _handle_notebook_export(self, query: Dict[str, list]) -> None:
+        fmt = (self._param(query, "format", "markdown") or "markdown").strip().lower()
+        if fmt not in ("markdown", "json"):
+            raise ValueError("format must be 'markdown' or 'json'")
+        lang_param = self._param(query, "lang")
+        lang = lang_param.strip().lower() if lang_param else None
+        if lang is not None and lang not in SUPPORTED_LANGS:
+            raise ValueError(f"unsupported language: {lang}")
+        book_id = self._param(query, "book_id") or None
+        q = (self._param(query, "q") or "").strip()
+        try:
+            limit = int(self._param(query, "limit", "50") or "50")
+        except ValueError:
+            raise ValueError("limit must be an integer")
+        if limit < 1:
+            raise ValueError("limit must be >= 1")
+        limit = min(limit, 200)
+
+        def build_bundle(book: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            b_lang = str(book.get("lang") or "")
+            b_id = str(book.get("book_id") or "")
+            page_count = int(book.get("page_count") or 0)
+            needle = q.casefold()
+            meta_match = bool(needle) and (
+                needle in str(book.get("title") or "").casefold()
+                or needle in str(book.get("author") or "").casefold()
+            )
+            pages: List[Dict[str, Any]] = []
+            for page_no in range(1, min(page_count, 500) + 1):
+                data = self.library.get_page(b_lang, b_id, page_no)
+                text = (data or {}).get("text") or ""
+                if needle and not meta_match and needle not in text.casefold():
+                    continue
+                pages.append({"page": page_no, "text": text})
+            if needle and not meta_match and not pages and not book_id:
+                return None
+            return {
+                "lang": b_lang,
+                "book_id": b_id,
+                "title": book.get("title") or "",
+                "author": book.get("author") or "",
+                "fann": book.get("fann") or "",
+                "source": book.get("source") or "",
+                "page_count": page_count,
+                "pages": pages,
+            }
+
+        bundles: List[Dict[str, Any]] = []
+        if book_id:
+            langs = [lang] if lang else list(SUPPORTED_LANGS)
+            found = None
+            for candidate_lang in langs:
+                found = self.library.get_book(candidate_lang, book_id)
+                if found is not None:
+                    break
+            if found is None:
+                self._error(404, "book not found")
+                return
+            bundle = build_bundle(found)
+            if bundle is not None:
+                bundles.append(bundle)
+        else:
+            candidates = self.library.list_books(lang, 500 if q else limit)
+            for book in candidates:
+                if len(bundles) >= limit:
+                    break
+                bundle = build_bundle(book)
+                if bundle is not None:
+                    bundles.append(bundle)
+
+        total_pages = sum(len(b["pages"]) for b in bundles)
+        if fmt == "json":
+            payload = {
+                "lang": lang,
+                "book_id": book_id,
+                "q": q,
+                "total_books": len(bundles),
+                "total_pages": total_pages,
+                "books": bundles,
+            }
+            body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+            self._send(
+                200,
+                body,
+                "application/json; charset=utf-8",
+                extra={"Content-Disposition": 'attachment; filename="maktaba-notebook.json"'},
+            )
+            return
+
+        lines: List[str] = ["# Al-Maktaba Notebook Export", ""]
+        if lang:
+            lines.append(f"- Language: {lang}")
+        if book_id:
+            lines.append(f"- Book: {book_id}")
+        if q:
+            lines.append(f"- Query: {q}")
+        lines.append(f"- Books: {len(bundles)}")
+        lines.append(f"- Pages: {total_pages}")
+        lines.append("")
+        for bundle in bundles:
+            title = bundle["title"] or bundle["book_id"]
+            lines.append(f"## {title}")
+            lines.append("")
+            if bundle["author"]:
+                lines.append(f"- Author: {bundle['author']}")
+            lines.append(f"- Language: {bundle['lang']}")
+            lines.append(f"- Book ID: {bundle['book_id']}")
+            if bundle["fann"]:
+                lines.append(f"- Category: {bundle['fann']}")
+            if bundle["source"]:
+                lines.append(f"- Source: {bundle['source']}")
+            lines.append(f"- Pages: {len(bundle['pages'])}")
+            lines.append("")
+            for page in bundle["pages"]:
+                lines.append(f"### Page {page['page']}")
+                lines.append("")
+                lines.append(page["text"])
+                lines.append("")
+        body = ("\n".join(lines).rstrip() + "\n").encode("utf-8")
+        self._send(
+            200,
+            body,
+            "text/markdown; charset=utf-8",
+            extra={"Content-Disposition": 'attachment; filename="maktaba-notebook.md"'},
+        )
+
+    def _handle_mcp_discover(self) -> None:
+        tools: List[str] = []
+        try:
+            mcp_server = importlib.import_module("mcp.server")
+        except ImportError:
+            mcp_server = None
+        if mcp_server is not None:
+            for item in getattr(mcp_server, "TOOLS", []) or []:
+                if isinstance(item, dict):
+                    name = item.get("name")
+                    if name:
+                        tools.append(str(name))
+                elif isinstance(item, str):
+                    tools.append(item)
+        self._json(
+            {
+                "name": "al-maktaba-catalog",
+                "endpoint": self._base_url() + "/mcp",
+                "transport": "streamable-http",
+                "tools": tools,
+            }
+        )
+
+    def _handle_mcp_post(self) -> None:
+        try:
+            payload = self._read_json(max_bytes=2 * 1024 * 1024)
+        except ValueError as exc:
+            self._json(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}},
+                status=400,
+            )
+            return
+        try:
+            mcp_server = importlib.import_module("mcp.server")
+            handle_rpc = getattr(mcp_server, "handle_rpc")
+        except (ImportError, AttributeError) as exc:
+            self._error(500, f"MCP server unavailable: {exc}")
+            return
+
+        def dispatch(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            return handle_rpc(item, catalog=self.catalog, library=self.library, search=self.search)
+
+        if isinstance(payload, list):
+            results = []
+            for item in payload:
+                if not isinstance(item, dict):
+                    continue
+                result = dispatch(item)
+                if result is not None:
+                    results.append(result)
+            if not results:
+                self._send(202, b"", "application/json; charset=utf-8")
+                return
+            self._json(results)
+            return
+        if not isinstance(payload, dict):
+            self._json(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}},
+                status=400,
+            )
+            return
+        result = dispatch(payload)
+        if result is None:
+            self._send(202, b"", "application/json; charset=utf-8")
+            return
+        self._json(result)
+
     # -- static files ------------------------------------------------------
     def _serve_static(self, path: str) -> None:
         if path == "/robots.txt":
@@ -296,35 +832,96 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "User-agent: *\n"
                 "Allow: /$\n"
                 "Allow: /static/\n"
+                "Allow: /manifest.webmanifest\n"
+                "Allow: /sw.js\n"
+                "Allow: /offline.html\n"
+                "Allow: /static/icon.svg\n"
                 "Allow: /api/books\n"
                 "Allow: /api/book\n"
+                "Allow: /api/authors\n"
+                "Allow: /api/author\n"
                 "Allow: /api/languages\n"
                 "Allow: /api/filters\n"
                 "Allow: /api/stats\n"
+                "Allow: /api/daily\n"
+                "Allow: /api/mcp/discover\n"
+                "Allow: /feed/\n"
+                "Allow: /openapi.json\n"
+                "Allow: /.well-known/\n"
+                "Allow: /llms.txt\n"
                 "Disallow: /api/reader\n"
                 "Disallow: /api/reader/search\n"
+                "Disallow: /api/page-image\n"
                 "Disallow: /api/library/search\n"
                 "Disallow: /api/library\n"
-                "# Full book text is served page-by-page only through the interactive reader;\n"
-                "# bulk export endpoints are intentionally absent.\n"
+                "Disallow: /api/tts\n"
+                "Disallow: /api/profile\n"
+                "Disallow: /api/podcast/episodes\n"
+                "Disallow: /api/notebook/export\n"
+                "Disallow: /mcp\n"
+                "# Reading uses our archived copies page-by-page through the interactive reader.\n"
+                "# Notebook exports are user-initiated for NotebookLM import, not for crawlers.\n"
+                "# Audio feeds are public at /feed/<lang>/<male|female>.xml; TTS is interactive only.\n"
             )
             self._send(200, body.encode("utf-8"), "text/plain; charset=utf-8")
             return
         if path == "/llms.txt":
             body = (
                 "# Al-Maktaba Catalog\n"
-                "> Searchable catalog of Islamic books with an interactive reader; backing originals live in private S3.\n\n"
-                "Allowed for search/AI discovery: catalog metadata pages/endpoints (/api/books, /api/book, "
-                "/api/author, /api/stats) and short search snippets.\n"
-                "Not allowed for automated bulk indexing: /api/reader, /api/reader/search, /api/library/search; "
-                "page-by-page reader responses require an interactive session and are rate-limited.\n"
-                "License/provenance: metadata is from Al-Maktaba al-Basiqa; linked/downloaded books retain their "
-                "authors'/publishers' rights. Please attribute and respect source terms.\n"
+                "> Searchable catalog of Islamic books with an interactive reader backed by our own archived copies in private S3.\n\n"
+                "Catalog metadata is public: GET /api/books, /api/book, /api/author, /api/authors, /api/stats, /api/languages, /api/filters.\n"
+                "Reading uses our archived copies: GET /api/book returns readable/own_copy/page_count; the interactive reader "
+                "is GET /api/reader?lang=<ur|ar|en|hi>&id=<book_id>&page=<n> and serves page-by-page text (and page images for OCR books).\n"
+                "Mobile/PWA: installable app at / with manifest at /manifest.webmanifest, service worker /sw.js, offline page /offline.html.\n"
+                "Daily reading and audio podcast: GET /api/daily, GET /api/podcast/episodes, HTML5 audio/TTS via interactive /api/tts, "
+                "and RSS podcast feeds at /feed/<lang>/<male|female>.xml. User profile gender (POST /api/profile) enforces male voices "
+                "for male profiles and female voices for female profiles across TTS/podcast endpoints.\n"
+                "AI integrations: OpenAPI 3.1 at /openapi.json, ChatGPT plugin manifest at /.well-known/ai-plugin.json, "
+                "MCP manifest at /.well-known/mcp.json, discovery at /api/mcp/discover, and MCP JSON-RPC 2.0 over HTTP at POST /mcp "
+                "(tools: search_books, get_book, get_stats, list_filters, list_authors, get_author, search_library, get_library_book, "
+                "get_library_page, get_daily_reading, list_podcast_episodes, export_notebook).\n"
+                "NotebookLM import: user-initiated text bundles at /api/notebook/export?format=markdown|json&lang=&book_id=&limit=.\n"
+                "Not allowed for automated bulk indexing: /api/reader, /api/reader/search, /api/library/search, /api/library, "
+                "/api/page-image, /api/tts, /api/notebook/export, /api/podcast/episodes, /mcp; these require interactive or authorized use.\n"
+                "License/provenance: metadata derives from Al-Maktaba al-Basiqa (upstream) and our daily vendored harvest; "
+                "archived/downloaded books remain the authors'/publishers' property. Please attribute and respect source terms.\n"
             )
             self._send(200, body.encode("utf-8"), "text/plain; charset=utf-8")
             return
+        if path == "/openapi.json":
+            self._serve_plugin_file("chatgpt/openapi.json")
+            return
+        if path == "/.well-known/ai-plugin.json":
+            self._serve_plugin_file("chatgpt/ai-plugin.json")
+            return
+        if path == "/.well-known/mcp.json":
+            self._serve_plugin_file("mcp.json")
+            return
+        if path.startswith("/feed/"):
+            self._serve_feed(path)
+            return
+        if path.startswith("/audio/"):
+            self._serve_audio(path)
+            return
+
+        extra: Optional[Dict[str, Any]] = None
         if path in ("/", "/index.html"):
             file_path = STATIC_DIR / "index.html"
+        elif path == "/manifest.webmanifest":
+            file_path = STATIC_DIR / "manifest.webmanifest"
+        elif path == "/sw.js":
+            file_path = STATIC_DIR / "sw.js"
+            extra = {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"}
+        elif path == "/offline.html":
+            file_path = STATIC_DIR / "offline.html"
+        elif path.startswith("/icons/"):
+            name = path[len("/icons/"):]
+            if not name or "/" in name or "\\" in name or name.startswith("."):
+                self._error(404, "not found")
+                return
+            file_path = STATIC_DIR / "icons" / name
+            if not file_path.is_file():
+                file_path = STATIC_DIR / name
         elif path.startswith("/static/"):
             name = path[len("/static/"):]
             if "/" in name or "\\" in name or name.startswith("."):
@@ -339,7 +936,92 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
         body = file_path.read_bytes()
         ctype = CONTENT_TYPES.get(file_path.suffix.lower()) or mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-        self._send(200, body, ctype)
+        self._send(200, body, ctype, extra=extra)
+
+    def _serve_plugin_file(self, rel_path: str) -> None:
+        file_path = PLUGINS_DIR / rel_path
+        if not file_path.is_file():
+            self._error(404, "not found")
+            return
+        text = file_path.read_text(encoding="utf-8")
+        body = text.replace("__BASE_URL__", self._base_url()).encode("utf-8")
+        self._send(200, body, "application/json; charset=utf-8")
+
+    def _serve_feed(self, path: str) -> None:
+        match = re.fullmatch(r"/feed/([A-Za-z0-9_-]+)/([A-Za-z]+)\.xml", path)
+        if not match:
+            self._error(404, "feed not found")
+            return
+        lang = match.group(1).lower()
+        gender = match.group(2).lower()
+        if lang not in SUPPORTED_LANGS:
+            self._error(404, "unknown language")
+            return
+        if gender not in GENDERS:
+            self._error(404, "unknown gender")
+            return
+        from maktaba import podcast
+
+        xml = podcast.render_rss(
+            lang,
+            gender,
+            base_dir=self.server.audio_dir,  # type: ignore[attr-defined]
+            base_url=self._base_url(),
+        )
+        body = xml.encode("utf-8") if isinstance(xml, str) else xml
+        self._send(200, body, "application/rss+xml; charset=utf-8")
+
+    def _serve_audio(self, path: str) -> None:
+        raw = unquote(path[len("/audio/"):])
+        if not raw or "\x00" in raw or "\\" in raw or raw.startswith("/"):
+            self._error(404, "not found")
+            return
+        parts = raw.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            self._error(404, "not found")
+            return
+        root = Path(self.server.audio_dir).resolve()  # type: ignore[attr-defined]
+        candidate = root.joinpath(*parts).resolve()
+        if candidate == root or root not in candidate.parents or not candidate.is_file():
+            self._error(404, "not found")
+            return
+        size = candidate.stat().st_size
+        ctype = mimetypes.guess_type(str(candidate))[0] or "application/octet-stream"
+        if candidate.suffix.lower() == ".mp3":
+            ctype = "audio/mpeg"
+        base_headers: Dict[str, Any] = {
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=3600",
+        }
+        range_header = self.headers.get("Range")
+        if range_header:
+            parsed = parse_byte_range(range_header, size)
+            if parsed is None:
+                self._begin_response(
+                    416, ctype, 0, extra={**base_headers, "Content-Range": f"bytes */{size}"}
+                )
+                return
+            start, end = parsed
+            status = 206
+            length = end - start + 1
+            extra = {**base_headers, "Content-Range": f"bytes {start}-{end}/{size}"}
+        else:
+            start, end = 0, size - 1
+            status = 200
+            length = size
+            extra = base_headers
+        self._begin_response(status, ctype, length, extra=extra)
+        if self.command == "HEAD" or length == 0:
+            return
+        with candidate.open("rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = handle.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
 
 
 def create_server(
@@ -349,14 +1031,17 @@ def create_server(
     quiet: bool = False,
     library_db: Optional[str] = None,
     search_client: Optional[Any] = None,
+    audio_dir: Optional[str] = None,
 ) -> ThreadingHTTPServer:
     catalog = Catalog(db_path)
     lib_path = library_db if library_db is not None else os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite")
     search = search_client if search_client is not None else get_search_client()
+    audio_path = audio_dir if audio_dir is not None else os.environ.get("MAKTABA_AUDIO_DIR", DEFAULT_AUDIO_DIR)
     server = ThreadingHTTPServer((host, port), CatalogHandler)
     server.catalog = catalog  # type: ignore[attr-defined]
     server.library = Library(lib_path)  # type: ignore[attr-defined]
     server.search = search  # type: ignore[attr-defined]
+    server.audio_dir = str(audio_path)  # type: ignore[attr-defined]
     server.quiet = quiet  # type: ignore[attr-defined]
     return server
 
@@ -365,12 +1050,13 @@ def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--db", default=os.environ.get("MAKTABA_DB", "catalog.sqlite"), help="path to catalog.sqlite")
     parser.add_argument("--library-db", default=os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite"), help="path to library.sqlite")
+    parser.add_argument("--audio-dir", default=os.environ.get("MAKTABA_AUDIO_DIR", DEFAULT_AUDIO_DIR), help="directory for podcast audio and TTS cache")
     parser.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("MAKTABA_PORT", "8080")), help="port (default 8080)")
     parser.add_argument("--quiet", action="store_true", help="disable request logging")
     args = parser.parse_args(argv)
     try:
-        server = create_server(args.db, args.host, args.port, quiet=args.quiet, library_db=args.library_db)
+        server = create_server(args.db, args.host, args.port, quiet=args.quiet, library_db=args.library_db, audio_dir=args.audio_dir)
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
         return 2

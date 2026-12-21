@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Al-Maktaba podcast generation at 03:05 UTC
+Requires=maktaba-podcast.service
+
+[Timer]
+OnCalendar=*-*-* 03:05:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+Unit=maktaba-podcast.service
+
+[Install]
+WantedBy=timers.target

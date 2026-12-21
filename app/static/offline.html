@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f5132">
+  <title>Offline · Al-Maktaba al-Basiqa</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      background: #f6f4ee;
+      color: #1d2a22;
+      font-family: "Segoe UI", Tahoma, "Noto Sans", "Noto Naskh Arabic", sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 32rem;
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #d9d5c8;
+      border-radius: 14px;
+      padding: 1.6rem;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, .08);
+      text-align: center;
+    }
+    .mark {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto .8rem;
+      border-radius: 16px;
+      background: #0f5132;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.8rem;
+    }
+    h1 { margin: 0 0 .4rem; font-size: 1.35rem; }
+    p { margin: .4rem 0; color: #5f6f66; }
+    .urdu { direction: rtl; font-family: "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif; }
+    .actions { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; margin-top: 1.1rem; }
+    button, a {
+      display: inline-block;
+      border-radius: 8px;
+      padding: .6rem 1rem;
+      font: inherit;
+      font-size: .92rem;
+      cursor: pointer;
+      text-decoration: none;
+      border: 1px solid #0f5132;
+      background: #0f5132;
+      color: #fff;
+    }
+    a.secondary, button.secondary { background: transparent; color: #0f5132; }
+    button:focus-visible, a:focus-visible { outline: 2px solid #0f5132; outline-offset: 2px; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #101713; color: #e7eee9; }
+      main { background: #17211c; border-color: #2a3a31; }
+      p { color: #9db0a4; }
+      .mark { background: #7fc8a0; color: #101713; }
+      button, a { background: #7fc8a0; border-color: #7fc8a0; color: #101713; }
+      a.secondary, button.secondary { background: transparent; color: #7fc8a0; }
+      button:focus-visible, a:focus-visible { outline-color: #7fc8a0; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 6.5C9.8 4.9 6.7 4.6 4 5.5v12c2.7-.9 5.8-.6 8 1 2.2-1.6 5.3-1.9 8-1v-12c-2.7-.9-5.8-.6-8 1Z"/>
+        <path d="M12 6.5v12"/>
+      </svg>
+    </div>
+    <h1>You're offline</h1>
+    <p>The Al-Maktaba app shell is cached on this device, but this page or network request needs a connection.</p>
+    <p class="urdu" lang="ur" dir="rtl">آپ فی الحال آف لائن ہیں۔ دوبارہ کوشش کریں۔</p>
+    <div class="actions">
+      <button type="button" onclick="window.location.reload()">Try again</button>
+      <a class="secondary" href="/">Open the app</a>
+    </div>
+  </main>
+</body>
+</html>

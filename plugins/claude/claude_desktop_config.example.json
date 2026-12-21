@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "al-maktaba": {
+      "command": "/usr/bin/python3.12",
+      "args": [
+        "/data/work/al-maktaba-catalog/mcp/server.py"
+      ],
+      "env": {
+        "MAKTABA_DB": "/data/maktaba/catalog.sqlite",
+        "MAKTABA_LIBRARY_DB": "/data/maktaba/library.sqlite"
+      }
+    }
+  }
+}

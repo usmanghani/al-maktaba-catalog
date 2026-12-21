@@ -10,7 +10,7 @@ Group=ec2-user
 WorkingDirectory=/data/work/al-maktaba-catalog
 Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/home/ec2-user
-ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/recover_skipped.py --watch --interval 15 --all --ocr-limit 4 --ocr-chunk-pages 25 --ocr-queue-target 8 --too-large-limit 20 --too-large-max-mb 200 --drive-limit 20 --drive-max-mb 200 --archive-metadata-limit 10 --archive-file-limit 100 --archive-max-mb 200 --max-queue-depth 400
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/recover_skipped.py --watch --interval 15 --all --ocr-limit 4 --ocr-chunk-pages 25 --ocr-queue-target 8 --too-large-limit 20 --too-large-max-mb 200 --drive-limit 20 --drive-max-mb 200 --archive-metadata-limit 10 --archive-file-limit 100 --archive-max-mb 200 --max-queue-depth 1000
 Restart=always
 RestartSec=10
 TimeoutStopSec=30

@@ -517,7 +517,11 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(by_id[1]["result"]["protocolVersion"], "2024-11-05")
         self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "al-maktaba-catalog")
         tools = {t["name"] for t in by_id[2]["result"]["tools"]}
-        self.assertEqual(tools, {"search_books", "get_book", "get_stats", "list_filters", "list_authors", "get_author"})
+        self.assertEqual(tools, {
+            "search_books", "get_book", "get_stats", "list_filters", "list_authors", "get_author",
+            "search_library", "get_library_book", "get_library_page", "get_daily_reading",
+            "list_podcast_episodes", "export_notebook",
+        })
         search = json.loads(by_id[3]["result"]["content"][0]["text"])
         self.assertEqual(search["total"], 2)
         self.assertEqual(search["books"][0]["book_id"], "namaz-ki-ahmiyat")

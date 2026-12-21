@@ -1,0 +1,69 @@
+{
+  "name": "al-maktaba",
+  "display_name": "Al-Maktaba al-Basiqa",
+  "version": "0.1.0",
+  "description": "Al-Maktaba catalog, ingested library reader, daily reading, podcast, and NotebookLM export tools over MCP.",
+  "transport": "streamable-http",
+  "protocol": "2024-11-05",
+  "endpoint": "__BASE_URL__/mcp",
+  "discovery_url": "__BASE_URL__/.well-known/mcp.json",
+  "openapi_url": "__BASE_URL__/openapi.json",
+  "auth": {
+    "type": "none"
+  },
+  "capabilities": {
+    "tools": true,
+    "resources": true,
+    "prompts": false
+  },
+  "tools": [
+    {
+      "name": "search_books",
+      "description": "Search the catalog by title/author/keywords with optional language, subject, school, century, source, section, and author filters."
+    },
+    {
+      "name": "get_book",
+      "description": "Fetch a single catalog book record and related copies/volumes by language and book_id."
+    },
+    {
+      "name": "get_stats",
+      "description": "Return catalog metadata, language counts, and totals."
+    },
+    {
+      "name": "list_filters",
+      "description": "List filter values and counts for a language."
+    },
+    {
+      "name": "list_authors",
+      "description": "List authors with book counts, optionally filtered by substring."
+    },
+    {
+      "name": "get_author",
+      "description": "Get a curated author profile and their books in a language."
+    },
+    {
+      "name": "search_library",
+      "description": "Full-text search across ingested library pages with snippets."
+    },
+    {
+      "name": "get_library_book",
+      "description": "Fetch metadata for an ingested library book."
+    },
+    {
+      "name": "get_library_page",
+      "description": "Read one page of an ingested library book including extracted text."
+    },
+    {
+      "name": "get_daily_reading",
+      "description": "Get the deterministic daily reading (book, page, text, attribution) for a language and date."
+    },
+    {
+      "name": "list_podcast_episodes",
+      "description": "List generated daily podcast episodes, optionally filtered by language and gender."
+    },
+    {
+      "name": "export_notebook",
+      "description": "Export an ingested book or selection of books as a markdown or JSON NotebookLM source bundle."
+    }
+  ]
+}

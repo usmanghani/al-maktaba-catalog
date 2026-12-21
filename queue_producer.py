@@ -9,14 +9,18 @@ per-minute enqueue budget. This throttles production instead of just throttling 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import signal
 import sqlite3
 import sys
+import threading
 import time
+import urllib.parse
 from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -28,7 +32,7 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_REGISTRY = ROOT / "sources.json"
 DEFAULT_WORKERS = 8
 
-DEFAULT_SKIP_SOURCES = {"kitabosunnat", "rekhta", "telegram", "scribd", "idara"}
+DEFAULT_SKIP_SOURCES: Set[str] = set()
 
 # SQL ordering priorities: text-rich sources first, archive.org OCR next, scanned PDFs last.
 PRIORITY_SQL = """
@@ -66,11 +70,9 @@ def load_registry(path: Path) -> Dict[str, Any]:
 
 
 def skip_sources_from_registry(reg: Dict[str, Any]) -> Set[str]:
-    skip = set(DEFAULT_SKIP_SOURCES)
-    for entry in reg.get("sources", []):
-        if entry.get("producer_skip") and entry.get("id"):
-            skip.add(entry["id"])
-    return skip
+    # Attempt every catalog source that has a downloadable PDF/archive item.
+    # Metadata-only sources (no PDF, not archive) are naturally excluded by build_sql.
+    return set(DEFAULT_SKIP_SOURCES)
 
 
 def seed_discovery_tasks(qcon: sqlite3.Connection, reg: Dict[str, Any]) -> int:
@@ -101,9 +103,6 @@ def build_sql(langs: List[str], skip: Set[str], archive: bool, per_source_batch:
         conditions.append("(c.source = 'archive' OR (c.pdf IS NOT NULL AND c.pdf != ''))")
     else:
         conditions.append("c.pdf IS NOT NULL AND c.pdf != ''")
-    # Known legacy-font/direct-PDF language combinations are skipped; OCR via archive is used instead.
-    conditions.append("NOT (c.source = 'dawateislami' AND c.lang <> 'ar')")
-    conditions.append("NOT (c.source = 'alahazratnetwork' AND c.lang NOT IN ('ar', 'en'))")
     # Limit each (source, lang) bucket per producer cycle so 8 workers are not head-of-line blocked
     # by a single host's per-source concurrency limit.
     sql = f"""
@@ -154,6 +153,19 @@ def enqueue_cycle(
         if seen_stats["throttled"] % 6 == 1:
             log(f"THROTTLE pending={pending} high_water={args.high_water}")
         return 0
+    normal_target = int(getattr(args, "normal_target", 0) or 0)
+    normal_pending = 0
+    if normal_target > 0:
+        normal_pending = qcon.execute(
+            "SELECT COUNT(*) FROM tasks WHERE status IN ('queued','leased') "
+            "AND COALESCE(task_type,'book') NOT IN ('ocr','archive_file') "
+            "AND book_id NOT LIKE '__recover__:%' AND book_id NOT LIKE '__request__:%'"
+        ).fetchone()[0]
+        if normal_pending >= normal_target:
+            seen_stats["throttled"] = seen_stats.get("throttled", 0) + 1
+            if seen_stats["throttled"] % 6 == 1:
+                log(f"THROTTLE_NORMAL pending={normal_pending} normal_target={normal_target} total={pending}")
+            return 0
     while rate_window and rate_window[0] < now - 60.0:
         rate_window.popleft()
     rate_left = max(0, args.max_per_min - len(rate_window))
@@ -163,6 +175,8 @@ def enqueue_cycle(
             log(f"THROTTLE rate_window={len(rate_window)}/{args.max_per_min} per 60s")
         return 0
     budget = min(args.batch, args.high_water - pending, rate_left)
+    if normal_target > 0:
+        budget = min(budget, normal_target - normal_pending)
     if budget <= 0:
         return 0
     langs = [x.strip() for x in args.langs.split(",") if x.strip()]
@@ -194,6 +208,221 @@ def enqueue_cycle(
     return inserted
 
 
+HEAD_PRIORITY = 10000
+
+
+def request_task_id(lang: str, book_id: str) -> str:
+    raw = f"__request__:{lang}:{book_id}"
+    if len(raw) <= 120:
+        return raw
+    digest = hashlib.sha1(f"{lang}\0{book_id}".encode("utf-8")).hexdigest()[:16]
+    return f"__request__:{lang}:{digest}"
+
+
+def admin_connection(queue_db: str, catalog_db: str, library_db: str) -> sqlite3.Connection:
+    con = init_queue(Path(queue_db))
+    con.execute("ATTACH DATABASE ? AS catalog", (str(Path(catalog_db).resolve()),))
+    con.execute("ATTACH DATABASE ? AS library", (str(Path(library_db).resolve()),))
+    return con
+
+
+def _library_has(con: sqlite3.Connection, lang: str, book_id: str) -> bool:
+    return con.execute(
+        "SELECT 1 FROM library.library WHERE lang=? AND book_id=? LIMIT 1", (lang, book_id)
+    ).fetchone() is not None
+
+
+def _task_payload(row: sqlite3.Row, readable: bool = False) -> Dict[str, Any]:
+    status = row["status"]
+    if status == "leased":
+        out_status = "processing"
+    elif status == "queued":
+        out_status = "queued"
+    elif status == "done":
+        out_status = "readable" if readable else "done"
+    else:
+        out_status = status
+    out: Dict[str, Any] = {
+        "status": out_status,
+        "readable": readable,
+        "task_id": int(row["id"]),
+        "task_status": status,
+        "priority": int(row["priority"] or 0),
+        "book_id": row["book_id"],
+    }
+    if row["result"]:
+        out["message"] = str(row["result"])[:300]
+    elif row["error"]:
+        out["message"] = str(row["error"])[:300]
+    return out
+
+
+def _choose_task(rows: List[sqlite3.Row]) -> Optional[sqlite3.Row]:
+    if not rows:
+        return None
+    active = [r for r in rows if r["status"] in ("queued", "leased")]
+    pool = active or rows
+    return sorted(pool, key=lambda r: int(r["id"]))[-1]
+
+
+def book_request_status(con: sqlite3.Connection, lang: str, book_id: str) -> Dict[str, Any]:
+    if _library_has(con, lang, book_id):
+        return {"status": "readable", "readable": True, "message": "already in library"}
+    req_id = request_task_id(lang, book_id)
+    rows = con.execute(
+        "SELECT * FROM tasks WHERE lang=? AND book_id IN (?, ?)", (lang, book_id, req_id)
+    ).fetchall()
+    chosen = _choose_task(rows)
+    if chosen is None:
+        return {"status": "not_requested", "readable": False}
+    return _task_payload(chosen, readable=False)
+
+
+def request_book(
+    con: sqlite3.Connection, lang: str, book_id: str, priority: Any = "head"
+) -> Dict[str, Any]:
+    lang = (lang or "").strip().lower()
+    book_id = (book_id or "").strip()
+    if not lang or not book_id:
+        return {"error": "lang and book_id are required", "http_status": 400}
+    cat = con.execute(
+        "SELECT source, fann, title FROM catalog.books WHERE lang=? AND book_id=?",
+        (lang, book_id),
+    ).fetchone()
+    if cat is None:
+        return {"error": "book not found", "http_status": 404}
+    if _library_has(con, lang, book_id):
+        return {"status": "readable", "readable": True, "message": "already in library"}
+    if priority in (None, "", "head", "high"):
+        prio = HEAD_PRIORITY
+    else:
+        try:
+            prio = max(0, min(100000, int(priority)))
+        except (TypeError, ValueError):
+            prio = HEAD_PRIORITY
+    req_id = request_task_id(lang, book_id)
+    base = con.execute(
+        "SELECT * FROM tasks WHERE lang=? AND book_id=?", (lang, book_id)
+    ).fetchone()
+    req = con.execute(
+        "SELECT * FROM tasks WHERE lang=? AND book_id=?", (lang, req_id)
+    ).fetchone()
+    for row in (base, req):
+        if row is not None and row["status"] in ("queued", "leased"):
+            new_prio = max(int(row["priority"] or 0), prio)
+            con.execute("UPDATE tasks SET priority=? WHERE id=?", (new_prio, row["id"]))
+            con.commit()
+            updated = con.execute("SELECT * FROM tasks WHERE id=?", (row["id"],)).fetchone()
+            return _task_payload(updated, readable=False)
+    if req is not None and req["status"] in ("skipped", "failed", "done"):
+        return _task_payload(req, readable=False)
+    if base is not None and base["status"] == "done":
+        return _task_payload(base, readable=False)
+    candidate = {
+        "lang": lang,
+        "book_id": req_id,
+        "source": cat["source"] or "",
+        "fann": cat["fann"] or "other",
+        "priority": prio,
+        "task_type": "book",
+        "payload": {
+            "catalog_book_id": book_id,
+            "lang": lang,
+            "request": True,
+            "head": prio >= HEAD_PRIORITY,
+        },
+        "max_attempts": 2,
+    }
+    enqueue_tasks(con, [candidate])
+    row = con.execute(
+        "SELECT * FROM tasks WHERE lang=? AND book_id=?", (lang, req_id)
+    ).fetchone()
+    return _task_payload(row, readable=False) if row else {
+        "status": "failed", "readable": False, "message": "could not enqueue request"
+    }
+
+
+class QueueAdminHandler(BaseHTTPRequestHandler):
+    server_version = "MaktabaQueueAdmin/0.1"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        return
+
+    def _json(self, status: int, payload: Dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _connect(self) -> sqlite3.Connection:
+        cfg = self.server.admin_args  # type: ignore[attr-defined]
+        return admin_connection(cfg.queue_db, cfg.catalog_db, cfg.library_db)
+
+    def do_GET(self) -> None:  # noqa: N802
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path == "/health":
+            self._json(200, {"ok": True, "service": "maktaba-queue-admin"})
+            return
+        if parts.path == "/request":
+            query = urllib.parse.parse_qs(parts.query, keep_blank_values=True)
+            lang = (query.get("lang") or [""])[0]
+            book_id = (query.get("book_id") or [""])[0]
+            if not lang or not book_id:
+                self._json(400, {"error": "lang and book_id are required"})
+                return
+            con = self._connect()
+            try:
+                self._json(200, book_request_status(con, lang, book_id))
+            except Exception as exc:
+                self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+            finally:
+                con.close()
+            return
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path != "/request":
+            self._json(404, {"error": "not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._json(400, {"error": "invalid Content-Length"})
+            return
+        if length < 0 or length > 65536:
+            self._json(400, {"error": "request body too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+        except Exception as exc:
+            self._json(400, {"error": f"invalid JSON: {exc}"})
+            return
+        if not isinstance(body, dict):
+            self._json(400, {"error": "JSON object required"})
+            return
+        con = self._connect()
+        try:
+            result = request_book(con, str(body.get("lang") or ""), str(body.get("book_id") or ""), body.get("priority", "head"))
+            code = int(result.pop("http_status", 200))
+            self._json(code, result)
+        except Exception as exc:
+            self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+        finally:
+            con.close()
+
+
+def start_admin_server(args: argparse.Namespace) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((args.admin_host, int(args.admin_port)), QueueAdminHandler)
+    server.daemon_threads = True  # type: ignore[attr-defined]
+    server.admin_args = args  # type: ignore[attr-defined]
+    thread = threading.Thread(target=server.serve_forever, name="queue-admin", daemon=True)
+    thread.start()
+    return server
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--catalog-db", default=DEFAULT_CATALOG_DB)
@@ -203,8 +432,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--profile", default=DEFAULT_PROFILE)
     parser.add_argument("--work-dir", default=DEFAULT_WORK_DIR)
     parser.add_argument("--registry", default=str(DEFAULT_REGISTRY))
-    parser.add_argument("--high-water", type=int, default=64, help="max queued+leased tasks before producer stops")
-    parser.add_argument("--batch", type=int, default=16, help="max tasks enqueued per cycle")
+    parser.add_argument("--high-water", type=int, default=1000, help="max queued+leased tasks before producer stops")
+    parser.add_argument("--normal-target", type=int, default=500,
+                        help="max queued+leased normal catalog tasks (leaves headroom for recovery tasks)")
+    parser.add_argument("--batch", type=int, default=64, help="max tasks enqueued per cycle")
     parser.add_argument("--per-source-batch", type=int, default=4, help="max candidates per (source, lang) bucket per cycle")
     parser.add_argument("--max-per-min", type=int, default=60, help="max enqueues per 60s")
     parser.add_argument("--interval", type=float, default=10.0, help="producer polling interval seconds")
@@ -214,6 +445,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--manifest-refresh-seconds", type=float, default=60.0)
     parser.add_argument("--min-free-gb", type=float, default=10.0, help="stop enqueuing below this /data free space")
     parser.add_argument("--once", action="store_true", help="one cycle then exit (testing)")
+    parser.add_argument("--admin-host", default="127.0.0.1", help="loopback-only internal queue request admin host")
+    parser.add_argument("--admin-port", type=int, default=8092, help="loopback-only internal queue request admin port (0 disables)")
     args = parser.parse_args(argv)
 
     registry = load_registry(Path(args.registry))
@@ -227,6 +460,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     except sqlite3.OperationalError as exc:
         log(f"attach failed: {exc}")
         return 2
+
+    admin_server: Optional[ThreadingHTTPServer] = None
+    if args.admin_port:
+        try:
+            admin_server = start_admin_server(args)
+            host, port = admin_server.server_address[:2]
+            log(f"ADMIN http://{host}:{port} (loopback-only book request endpoint)")
+        except Exception as exc:
+            log(f"ADMIN start failed: {type(exc).__name__}: {exc}")
 
     stop = False
 
@@ -279,6 +521,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     log(f"STOP cycles={seen_stats['cycles']} enqueued={seen_stats['enqueued']} "
         f"throttled={seen_stats['throttled']} rate_limited={seen_stats['rate_limited']}")
+    if admin_server is not None:
+        try:
+            admin_server.shutdown()
+            admin_server.server_close()
+        except Exception:
+            pass
     qcon.close()
     return 0
 

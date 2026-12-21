@@ -18,12 +18,29 @@
     dawateislami: "Dawat-e-Islami", alahazratnetwork: "Alahazrat Network", alahazratnet: "Alahazrat.net",
     alarifeen: "Al-Arifeen", aswaja: "Aswaja Books", islamtheworld: "Islam the World Religion", gdrive: "Google Drive"
   };
+  const LANG_LABELS = { ur: "Urdu", ar: "Arabic", en: "English", hi: "Hindi" };
+  const GENDER_LABELS = { male: "Male", female: "Female" };
+  const VALID_LANGS = ["ur", "ar", "en", "hi"];
+  const VALID_GENDERS = ["male", "female"];
+  const LIBRARY_PAGE_SIZE = 200;
 
   const state = {
     stats: null, lang: "ur", q: "", filters: {}, sort: "relevance",
     limit: 30, offset: 0, total: 0, loading: false, requestId: 0,
     searchMode: "catalog", readableOnly: false, reader: null,
-    readerFont: parseFloat(localStorage.getItem("maktaba:font") || "1.15")
+    library: {
+      offset: 0, loaded: 0, total: null, perLanguageTotal: null, targetTotal: null,
+      hasMore: false, loading: false, ids: new Set(), token: 0
+    },
+    readerFont: parseFloat(localStorage.getItem("maktaba:font") || "1.15"),
+    profile: { gender: "male", language: "ur" },
+    profileSaved: false, profileSaving: false, profileError: "",
+    voice: null, daily: null, dailyRequestId: 0,
+    dailyAudio: { objectUrl: null, key: null, controller: null, src: null },
+    podcast: { lang: "ur", gender: "male", episodes: [], current: null, playingKey: null, feed: "" },
+    podcastAudio: { key: null, src: null }, podcastRequestId: 0,
+    readerAudio: { objectUrl: null, pageKey: null, controller: null, src: null },
+    installPrompt: null
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -42,7 +59,16 @@
     readerFontDown: $("#readerFontDown"), readerFontUp: $("#readerFontUp"),
     readerSearchForm: $("#readerSearchForm"), readerSearchInput: $("#readerSearchInput"),
     readerSearchResults: $("#readerSearchResults"), readerContent: $("#readerContent"),
-    readerSource: $("#readerSource")
+    readerSource: $("#readerSource"),
+    installBtn: $("#installBtn"), profileBadge: $("#profileBadge"), profileStatus: $("#profileStatus"),
+    profileVoice: $("#profileVoice"), genderMale: $("#genderMale"), genderFemale: $("#genderFemale"),
+    dailyContent: $("#dailyContent"), dailyDate: $("#dailyDate"), dailyFeed: $("#dailyFeedLink"),
+    dailyListen: $("#dailyListenBtn"), dailyAudio: $("#dailyAudio"), dailyAudioStatus: $("#dailyAudioStatus"),
+    podcastFeed: $("#podcastFeedLink"), podcastPlayer: $("#podcastPlayer"), podcastNow: $("#podcastNow"),
+    podcastEpisodes: $("#podcastEpisodes"),
+    readerListen: $("#readerListen"), readerAudioWrap: $("#readerAudioWrap"),
+    readerAudio: $("#readerAudio"), readerAudioStatus: $("#readerAudioStatus"),
+    readerCopyNote: $("#readerCopyNote")
   };
 
   function el(tag, attrs, children) {
@@ -72,6 +98,687 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
     return data;
+  }
+
+  async function postJson(path, body) {
+    const res = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+    return data;
+  }
+
+  function errorMessage(err) {
+    return (err && err.message) ? err.message : String(err || "unknown error");
+  }
+
+  function cookieValue(name) {
+    const prefix = encodeURIComponent(name) + "=";
+    for (const part of document.cookie.split(";")) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        const raw = trimmed.slice(prefix.length);
+        try { return decodeURIComponent(raw); } catch (_) { return raw; }
+      }
+    }
+    return "";
+  }
+
+  let profileSaveChain = Promise.resolve();
+
+  function queueProfileSave(payload) {
+    const run = async () => {
+      try {
+        const profile = await postJson("/api/profile", payload);
+        return { ok: true, profile };
+      } catch (err) {
+        return { ok: false, error: err };
+      }
+    };
+    const task = profileSaveChain.then(run, run);
+    profileSaveChain = task.then(() => undefined, () => undefined);
+    return task;
+  }
+
+  async function fetchTtsBlob(params, signal) {
+    const url = new URL("/api/tts", window.location.origin);
+    for (const [k, v] of Object.entries(params || {})) {
+      if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v);
+    }
+    const res = await fetch(url, { credentials: "same-origin", signal });
+    const ctype = res.headers.get("content-type") || "";
+    if (!res.ok || ctype.includes("application/json")) {
+      let message = "HTTP " + res.status;
+      try {
+        const data = await res.json();
+        if (data && data.error) message = data.error;
+      } catch (_) {}
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    if (!blob.size) throw new Error("The server returned empty audio");
+    return URL.createObjectURL(blob);
+  }
+
+  function langLabel(lang) {
+    const info = state.stats && state.stats.languages && state.stats.languages[lang];
+    return (info && info.label) || LANG_LABELS[lang] || lang || "";
+  }
+
+  function applyProfile(data) {
+    if (!data || typeof data !== "object") return;
+    if (VALID_GENDERS.includes(data.gender)) state.profile.gender = data.gender;
+    if (VALID_LANGS.includes(data.language)) state.profile.language = data.language;
+  }
+
+  async function loadProfile() {
+    const cookieGender = cookieValue("maktaba_gender");
+    const cookieLang = cookieValue("maktaba_lang");
+    state.profileSaved = Boolean(cookieGender);
+    if (VALID_GENDERS.includes(cookieGender)) state.profile.gender = cookieGender;
+    if (VALID_LANGS.includes(cookieLang)) state.profile.language = cookieLang;
+    try {
+      applyProfile(await api("/api/profile"));
+    } catch (_) {
+      // Profile endpoint unavailable: keep cookie/default values.
+    }
+  }
+
+  function voiceInfoFrom(data) {
+    const src = (data && typeof data === "object") ? data : {};
+    const v = src.voice;
+    if (v && typeof v === "object") {
+      return {
+        voice: v.voice || v.name || v.id || "",
+        gender: VALID_GENDERS.includes(v.gender) ? v.gender : "",
+        lang: v.lang || ""
+      };
+    }
+    return {
+      voice: typeof v === "string" ? v : (src.voice_name || src.voice_id || ""),
+      gender: VALID_GENDERS.includes(src.gender) ? src.gender : "",
+      lang: src.lang || ""
+    };
+  }
+
+  function effectiveGenderFor(data, fallback) {
+    const info = voiceInfoFrom(data);
+    if (info.gender) return info.gender;
+    if (data && VALID_GENDERS.includes(data.gender)) return data.gender;
+    return VALID_GENDERS.includes(fallback) ? fallback : "male";
+  }
+
+  function setActiveVoice(data, effective, fallbackLang) {
+    const info = voiceInfoFrom(data);
+    state.voice = {
+      voice: info.voice || "",
+      gender: VALID_GENDERS.includes(info.gender) ? info.gender : effective,
+      lang: info.lang || fallbackLang || state.lang
+    };
+    renderProfileVoice();
+  }
+
+  function adoptServerGender(gender) {
+    if (!VALID_GENDERS.includes(gender) || state.profile.gender === gender) return;
+    state.profile.gender = gender;
+    renderProfile();
+  }
+
+  function renderProfileVoice() {
+    if (!els.profileVoice) return;
+    const v = state.voice || {};
+    const parts = [];
+    if (v.voice) parts.push(v.voice);
+    if (VALID_GENDERS.includes(v.gender)) parts.push(GENDER_LABELS[v.gender] + " voice");
+    if (v.lang) parts.push(langLabel(v.lang));
+    els.profileVoice.textContent = parts.length
+      ? "Server-selected voice: " + parts.join(" · ")
+      : "The server selects the voice automatically from your profile.";
+  }
+
+  function renderProfile() {
+    if (!els.profileBadge) return;
+    const gender = VALID_GENDERS.includes(state.profile.gender) ? state.profile.gender : "male";
+    const lang = state.lang || state.profile.language || "ur";
+    for (const btn of [els.genderMale, els.genderFemale]) {
+      if (!btn) continue;
+      const active = btn.dataset.gender === gender;
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.disabled = Boolean(state.profileSaving);
+    }
+    els.profileBadge.textContent = GENDER_LABELS[gender] + " · " + langLabel(lang);
+    let status;
+    if (state.profileSaving) status = "Saving profile…";
+    else if (state.profileError) status = state.profileError;
+    else if (!state.profileSaved) status = "Choose your voice — it is saved to this browser and applied by the server.";
+    else status = "Saved · " + GENDER_LABELS[gender] + " voice · " + langLabel(lang);
+    if (els.profileStatus) {
+      els.profileStatus.textContent = status;
+      els.profileStatus.classList.toggle("error", Boolean(state.profileError) && !state.profileSaving);
+    }
+    renderProfileVoice();
+  }
+
+  async function chooseGender(gender) {
+    if (!VALID_GENDERS.includes(gender) || state.profileSaving) return;
+    if (state.profile.gender === gender && state.profileSaved) return;
+    const previous = { ...state.profile };
+    state.profile.gender = gender;
+    state.profile.language = state.lang;
+    state.profileSaving = true;
+    state.profileError = "";
+    state.voice = null;
+    renderProfile();
+    const payload = { gender, language: state.lang };
+    const result = await queueProfileSave(payload);
+    if (result.ok) {
+      state.profileSaved = true;
+      if (result.profile && VALID_GENDERS.includes(result.profile.gender)) {
+        state.profile.gender = result.profile.gender;
+      }
+    } else if (state.profile.gender === gender) {
+      state.profile.gender = previous.gender;
+      state.profileError = "Could not save profile: " + errorMessage(result.error);
+    }
+    state.profileSaving = false;
+    renderProfile();
+    if (result.ok) {
+      await Promise.all([loadDaily(), loadPodcast()]);
+    }
+  }
+
+  async function persistProfileLanguage(lang) {
+    if (!VALID_LANGS.includes(lang)) return;
+    const payload = { gender: state.profile.gender, language: lang };
+    const result = await queueProfileSave(payload);
+    if (result.ok) {
+      state.profileSaved = true;
+      if (result.profile && VALID_GENDERS.includes(result.profile.gender) && state.profile.language === lang) {
+        state.profile.gender = result.profile.gender;
+      }
+      if (state.profile.language === lang) state.profileError = "";
+    } else if (state.profile.language === lang) {
+      state.profileError = "Could not save language: " + errorMessage(result.error);
+    }
+    renderProfile();
+  }
+
+  function buildFeedUrl(lang, gender) {
+    return "/feed/" + encodeURIComponent(lang || "ur") + "/" + encodeURIComponent(gender || "male") + ".xml";
+  }
+
+  function formatDisplayDate(dateStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ""));
+    if (!m) return String(dateStr || "");
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (Number.isNaN(d.getTime())) return String(dateStr);
+    try {
+      return d.toLocaleDateString("en-GB", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
+    } catch (_) {
+      return String(dateStr);
+    }
+  }
+
+  function resetDailyAudio() {
+    const prev = state.dailyAudio || {};
+    state.dailyAudio = { objectUrl: null, key: null, controller: null, src: null };
+    if (prev.controller) { try { prev.controller.abort(); } catch (_) {} }
+    if (prev.objectUrl) { try { URL.revokeObjectURL(prev.objectUrl); } catch (_) {} }
+    if (els.dailyAudio) {
+      els.dailyAudio.pause();
+      els.dailyAudio.removeAttribute("src");
+      els.dailyAudio.hidden = true;
+      try { els.dailyAudio.load(); } catch (_) {}
+    }
+    if (els.dailyListen) els.dailyListen.textContent = "▶ Listen";
+    if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "";
+  }
+
+  function dailyAudioKey(data) {
+    if (!data || !data.book) return "";
+    return [
+      data.lang || state.lang,
+      effectiveGenderFor(data, state.profile.gender),
+      data.date || "",
+      data.book.book_id || "",
+      data.page || 1
+    ].join("|");
+  }
+
+  async function loadDaily() {
+    const rid = ++state.dailyRequestId;
+    const requestedLang = state.lang;
+    resetDailyAudio();
+    state.voice = null;
+    renderProfileVoice();
+    if (els.dailyContent) els.dailyContent.replaceChildren(el("p", { class: "loading", text: "Loading today's reading…" }));
+    if (els.dailyListen) els.dailyListen.disabled = true;
+    try {
+      const data = await api("/api/daily", { lang: requestedLang, gender: state.profile.gender });
+      if (rid !== state.dailyRequestId) return;
+      state.daily = data || {};
+      renderDaily(state.daily, requestedLang);
+    } catch (err) {
+      if (rid !== state.dailyRequestId) return;
+      state.daily = null;
+      if (els.dailyDate) els.dailyDate.textContent = "";
+      if (els.dailyContent) els.dailyContent.replaceChildren(el("p", { class: "error", text: "Could not load today's reading: " + errorMessage(err) }));
+      if (els.dailyFeed) els.dailyFeed.href = buildFeedUrl(requestedLang, state.profile.gender);
+      if (els.dailyListen) els.dailyListen.disabled = true;
+    }
+  }
+
+  function renderDaily(data, requestedLang) {
+    const lang = VALID_LANGS.includes(data.lang) ? data.lang : requestedLang;
+    const effective = effectiveGenderFor(data, state.profile.gender);
+    adoptServerGender(effective);
+    setActiveVoice(data, effective, lang);
+    const book = data.book || null;
+    const page = Number(data.page || 0);
+    const date = data.date || "";
+    const feedHref = data.feed_url || buildFeedUrl(lang, effective);
+    if (els.dailyFeed) {
+      els.dailyFeed.href = feedHref;
+      els.dailyFeed.textContent = "RSS · " + GENDER_LABELS[effective];
+      els.dailyFeed.title = "RSS feed for " + GENDER_LABELS[effective] + " " + langLabel(lang) + " daily readings";
+    }
+    if (els.dailyDate) els.dailyDate.textContent = formatDisplayDate(date);
+    const content = els.dailyContent;
+    if (!content) return;
+    content.replaceChildren();
+    if (!book) {
+      content.appendChild(el("p", { class: "empty-inline", text: "No daily reading is available for " + langLabel(lang) + " yet." }));
+      if (els.dailyListen) els.dailyListen.disabled = true;
+      return;
+    }
+    const title = book.title || book.book_id || "Daily reading";
+    const metaItems = [];
+    if (book.author) metaItems.push(book.author);
+    if (book.fann) metaItems.push(labelFor(FANN_LABELS, book.fann));
+    if (book.source) metaItems.push(labelFor(SOURCE_LABELS, book.source));
+    if (page) metaItems.push("Page " + page.toLocaleString());
+    content.appendChild(el("div", { class: "daily-book" }, [
+      el("h3", { class: "daily-book-title", dir: "auto", text: title }),
+      metaItems.length ? el("p", { class: "daily-meta", text: metaItems.join(" · "), dir: "auto" }) : null
+    ]));
+    const text = typeof data.text === "string" ? data.text : "";
+    if (text.trim()) {
+      content.appendChild(el("blockquote", { class: "daily-text", dir: "auto", lang: lang }, [text]));
+    } else {
+      content.appendChild(el("p", { class: "daily-empty-text", text: "The text for this reading is not extracted yet. Open the reader to view the page." }));
+    }
+    if (data.attribution) {
+      content.appendChild(el("p", { class: "daily-attribution", text: data.attribution, dir: "auto" }));
+    }
+    if (book.book_id && text.trim()) {
+      content.appendChild(el("div", { class: "daily-actions" }, [
+        el("button", {
+          type: "button", class: "secondary-btn", text: "Open in reader",
+          onclick: () => openReader(book.lang || lang, book.book_id, null, page || 1)
+        })
+      ]));
+    }
+    const canListen = Boolean(data.audio_url) || Boolean(book.book_id && text.trim());
+    if (els.dailyListen) els.dailyListen.disabled = !canListen;
+  }
+
+  async function toggleDailyAudio() {
+    const data = state.daily;
+    if (!data || !data.book || !els.dailyAudio) return;
+    const audio = els.dailyAudio;
+    const key = dailyAudioKey(data);
+    if (state.dailyAudio.key === key && state.dailyAudio.src) {
+      if (audio.paused) {
+        try { await audio.play(); } catch (err) { if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Could not play audio: " + errorMessage(err); }
+      } else {
+        audio.pause();
+      }
+      return;
+    }
+    resetDailyAudio();
+    const controller = new AbortController();
+    state.dailyAudio.controller = controller;
+    state.dailyAudio.key = key;
+    if (els.dailyListen) { els.dailyListen.disabled = true; els.dailyListen.textContent = "Loading…"; }
+    if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Preparing audio…";
+    let objectUrl = null;
+    let applied = false;
+    try {
+      const lang = data.lang || state.lang;
+      const effective = effectiveGenderFor(data, state.profile.gender);
+      let src = data.audio_url || "";
+      if (!src) {
+        objectUrl = await fetchTtsBlob({
+          lang, gender: effective, book_id: data.book.book_id, page: data.page || 1
+        }, controller.signal);
+        src = objectUrl;
+      }
+      if (state.dailyAudio.controller !== controller) {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return;
+      }
+      const resolved = new URL(src, window.location.origin).href;
+      state.dailyAudio.objectUrl = objectUrl;
+      state.dailyAudio.src = resolved;
+      state.dailyAudio.controller = null;
+      applied = true;
+      audio.src = resolved;
+      audio.hidden = false;
+      if (els.dailyListen) { els.dailyListen.disabled = false; els.dailyListen.textContent = "▶ Listen"; }
+      if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Loading audio…";
+      await audio.play();
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (!applied && state.dailyAudio.controller !== controller) {
+        if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (_) {} }
+        return;
+      }
+      if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (_) {} }
+      if (state.dailyAudio.key !== key) return;
+      state.dailyAudio = { objectUrl: null, key: null, controller: null, src: null };
+      if (audio.getAttribute("src")) {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.hidden = true;
+        try { audio.load(); } catch (_) {}
+      }
+      if (els.dailyListen) { els.dailyListen.disabled = false; els.dailyListen.textContent = "▶ Listen"; }
+      if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Could not play audio: " + errorMessage(err);
+    }
+  }
+
+  function episodeKey(ep, lang, gender) {
+    return [ep.lang || lang || state.lang, ep.gender || gender, ep.date || ""].join("|");
+  }
+
+  function episodeAudioSrc(ep, lang, gender) {
+    if (ep.audio_url) {
+      try { return new URL(ep.audio_url, window.location.origin).href; } catch (_) { return ep.audio_url; }
+    }
+    const epLang = ep.lang || lang || state.lang;
+    const epGender = VALID_GENDERS.includes(ep.gender) ? ep.gender : (gender || state.podcast.gender);
+    if (!ep.date) return "";
+    return "/audio/daily/" + encodeURIComponent(epLang) + "/" + encodeURIComponent(epGender) + "/" + encodeURIComponent(ep.date) + ".mp3";
+  }
+
+  function episodeTitle(ep) {
+    if (!ep) return "Daily episode";
+    return ep.title || (ep.date ? "Daily Reading — " + formatDisplayDate(ep.date) : "Daily Reading");
+  }
+
+  function formatDuration(value) {
+    if (value === null || value === undefined || value === "") return "";
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return String(value);
+    const total = Math.round(num);
+    return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+  }
+
+  function setPodcastMessage(text) {
+    if (els.podcastNow) els.podcastNow.textContent = text;
+  }
+
+  function syncPodcastButtons() {
+    if (!els.podcastEpisodes) return;
+    const audio = els.podcastPlayer;
+    const playing = Boolean(audio && !audio.paused && !audio.ended && state.podcast.playingKey);
+    const ended = Boolean(audio && audio.ended);
+    for (const btn of els.podcastEpisodes.querySelectorAll(".episode-play")) {
+      const active = btn.dataset.episodeKey === state.podcast.playingKey;
+      let label = "▶ Play";
+      if (active && playing) label = "⏸ Pause";
+      else if (active && !ended) label = "▶ Resume";
+      btn.textContent = label;
+      btn.setAttribute("aria-pressed", active && playing ? "true" : "false");
+    }
+  }
+
+  function resetPodcastPlayer() {
+    state.podcast.current = null;
+    state.podcast.playingKey = null;
+    state.podcastAudio = { key: null, src: null };
+    if (els.podcastPlayer) {
+      els.podcastPlayer.pause();
+      els.podcastPlayer.removeAttribute("src");
+      els.podcastPlayer.hidden = true;
+      try { els.podcastPlayer.load(); } catch (_) {}
+    }
+    setPodcastMessage("Select an episode to play.");
+    syncPodcastButtons();
+  }
+
+  async function loadPodcast() {
+    const rid = ++state.podcastRequestId;
+    const requestedLang = state.lang;
+    const requestedGender = state.profile.gender;
+    resetPodcastPlayer();
+    if (els.podcastEpisodes) els.podcastEpisodes.replaceChildren(el("p", { class: "loading", text: "Loading podcast episodes…" }));
+    if (els.podcastFeed) els.podcastFeed.href = buildFeedUrl(requestedLang, requestedGender);
+    try {
+      const data = await api("/api/podcast/episodes", { lang: requestedLang, gender: requestedGender });
+      if (rid !== state.podcastRequestId) return;
+      const isList = Array.isArray(data);
+      let rawEpisodes = [];
+      if (isList) rawEpisodes = data;
+      else if (data && Array.isArray(data.episodes)) rawEpisodes = data.episodes;
+      else if (data && Array.isArray(data.items)) rawEpisodes = data.items;
+      else if (data && Array.isArray(data.results)) rawEpisodes = data.results;
+      const topGender = (!isList && data && VALID_GENDERS.includes(data.gender)) ? data.gender : "";
+      const firstEp = rawEpisodes.find((ep) => ep && VALID_GENDERS.includes(ep.gender));
+      const effective = topGender || (firstEp ? firstEp.gender : "") || requestedGender;
+      adoptServerGender(effective);
+      const feedHref = (!isList && data && data.feed_url) ? data.feed_url : buildFeedUrl(requestedLang, effective);
+      if (els.podcastFeed) {
+        els.podcastFeed.href = feedHref;
+        els.podcastFeed.textContent = "RSS feed · " + GENDER_LABELS[effective] + " · " + langLabel(requestedLang);
+        els.podcastFeed.title = "Daily podcast RSS feed (" + GENDER_LABELS[effective] + " voice)";
+      }
+      const episodes = rawEpisodes
+        .filter((ep) => ep && typeof ep === "object")
+        .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      state.podcast = {
+        lang: requestedLang, gender: effective, episodes, current: null, playingKey: null, feed: feedHref
+      };
+      renderEpisodes();
+    } catch (err) {
+      if (rid !== state.podcastRequestId) return;
+      if (els.podcastEpisodes) els.podcastEpisodes.replaceChildren(el("p", { class: "error", text: "Could not load podcast episodes: " + errorMessage(err) }));
+    }
+  }
+
+  function renderEpisodes() {
+    const container = els.podcastEpisodes;
+    if (!container) return;
+    container.replaceChildren();
+    const episodes = state.podcast.episodes || [];
+    if (!episodes.length) {
+      container.appendChild(el("p", {
+        class: "empty-inline",
+        text: "No podcast episodes yet. Daily episodes are generated automatically — use Listen on today's Daily Reading in the meantime."
+      }));
+      return;
+    }
+    const list = el("ul", { class: "episodes" });
+    for (const ep of episodes) {
+      const lang = ep.lang || state.podcast.lang;
+      const gender = VALID_GENDERS.includes(ep.gender) ? ep.gender : state.podcast.gender;
+      const key = episodeKey(ep, lang, gender);
+      const date = ep.date || "";
+      const title = episodeTitle(ep);
+      const metaItems = [];
+      if (date) metaItems.push(formatDisplayDate(date));
+      if (ep.chars) metaItems.push(Number(ep.chars).toLocaleString() + " chars");
+      const dur = formatDuration(ep.duration);
+      if (dur) metaItems.push(dur);
+      if (ep.voice) {
+        const voiceName = typeof ep.voice === "string" ? ep.voice : (ep.voice.voice || ep.voice.name || "");
+        if (voiceName) metaItems.push("Voice: " + voiceName);
+      }
+      const src = episodeAudioSrc(ep, lang, gender);
+      const playBtn = el("button", {
+        type: "button", class: "episode-play", "data-episode-key": key,
+        "aria-pressed": "false", "aria-label": "Play episode " + title, text: "▶ Play"
+      });
+      playBtn.addEventListener("click", () => togglePodcastEpisode(ep, key, src));
+      list.appendChild(el("li", { class: "episode" }, [
+        el("div", { class: "episode-main" }, [
+          el("strong", { class: "episode-title", dir: "auto", text: title }),
+          metaItems.length ? el("span", { class: "episode-meta", text: metaItems.join(" · "), dir: "auto" }) : null
+        ]),
+        src ? el("a", {
+          class: "episode-link", href: src, target: "_blank", rel: "noopener",
+          "aria-label": "Open audio file for " + title, text: "MP3"
+        }) : null,
+        playBtn
+      ]));
+    }
+    container.appendChild(list);
+    syncPodcastButtons();
+  }
+
+  async function togglePodcastEpisode(ep, key, src) {
+    const audio = els.podcastPlayer;
+    if (!audio || !src) return;
+    if (state.podcast.playingKey === key && state.podcastAudio.src === src && audio.getAttribute("src")) {
+      if (audio.paused) {
+        try { await audio.play(); } catch (err) { setPodcastMessage("Could not play episode: " + errorMessage(err)); }
+      } else {
+        audio.pause();
+      }
+      return;
+    }
+    state.podcast.current = ep;
+    state.podcast.playingKey = key;
+    state.podcastAudio = { key, src };
+    audio.src = src;
+    audio.hidden = false;
+    setPodcastMessage("Loading: " + episodeTitle(ep) + "…");
+    syncPodcastButtons();
+    try {
+      await audio.play();
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      state.podcast.playingKey = null;
+      state.podcastAudio = { key: null, src: null };
+      setPodcastMessage("Could not play episode: " + errorMessage(err));
+      syncPodcastButtons();
+    }
+  }
+
+  function resetReaderAudio() {
+    const prev = state.readerAudio || {};
+    state.readerAudio = { objectUrl: null, pageKey: null, controller: null, src: null };
+    if (prev.controller) { try { prev.controller.abort(); } catch (_) {} }
+    if (prev.objectUrl) { try { URL.revokeObjectURL(prev.objectUrl); } catch (_) {} }
+    if (els.readerAudio) {
+      els.readerAudio.pause();
+      els.readerAudio.removeAttribute("src");
+      try { els.readerAudio.load(); } catch (_) {}
+    }
+    if (els.readerAudioWrap) els.readerAudioWrap.hidden = true;
+    if (els.readerAudioStatus) els.readerAudioStatus.textContent = "";
+    if (els.readerListen) els.readerListen.textContent = "▶ Listen";
+  }
+
+  async function toggleReaderAudio() {
+    const r = state.reader;
+    if (!r || !els.readerAudio || !els.readerListen) return;
+    const audio = els.readerAudio;
+    const key = [r.lang, r.bookId, r.page].join("|");
+    if (state.readerAudio.pageKey === key && state.readerAudio.src) {
+      if (audio.paused) {
+        try { await audio.play(); } catch (err) { if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Could not play audio: " + errorMessage(err); }
+      } else {
+        audio.pause();
+      }
+      return;
+    }
+    resetReaderAudio();
+    const controller = new AbortController();
+    state.readerAudio.controller = controller;
+    state.readerAudio.pageKey = key;
+    els.readerListen.disabled = true;
+    els.readerListen.textContent = "Loading…";
+    if (els.readerAudioWrap) els.readerAudioWrap.hidden = false;
+    if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Generating audio for page " + r.page + "…";
+    let objectUrl = null;
+    let applied = false;
+    try {
+      objectUrl = await fetchTtsBlob({
+        lang: r.lang, gender: state.profile.gender, book_id: r.bookId, page: r.page
+      }, controller.signal);
+      const current = state.reader;
+      if (state.readerAudio.controller !== controller || !current ||
+          current.lang !== r.lang || current.bookId !== r.bookId || current.page !== r.page) {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return;
+      }
+      state.readerAudio.objectUrl = objectUrl;
+      state.readerAudio.src = objectUrl;
+      state.readerAudio.controller = null;
+      applied = true;
+      audio.src = objectUrl;
+      els.readerListen.disabled = false;
+      els.readerListen.textContent = "▶ Listen";
+      if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Loading audio for page " + r.page + "…";
+      await audio.play();
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (!applied && state.readerAudio.controller !== controller) {
+        if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (_) {} }
+        return;
+      }
+      if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (_) {} }
+      if (state.readerAudio.pageKey !== key) return;
+      state.readerAudio = { objectUrl: null, pageKey: null, controller: null, src: null };
+      if (audio.getAttribute("src")) {
+        audio.pause();
+        audio.removeAttribute("src");
+        try { audio.load(); } catch (_) {}
+      }
+      els.readerListen.disabled = false;
+      els.readerListen.textContent = "▶ Listen";
+      if (els.readerAudioWrap) els.readerAudioWrap.hidden = false;
+      if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Could not generate audio: " + errorMessage(err);
+    }
+  }
+
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    const start = () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    };
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start);
+  }
+
+  function setupInstallPrompt() {
+    window.addEventListener("beforeinstallprompt", (ev) => {
+      ev.preventDefault();
+      state.installPrompt = ev;
+      if (els.installBtn) els.installBtn.hidden = false;
+    });
+    window.addEventListener("appinstalled", () => {
+      state.installPrompt = null;
+      if (els.installBtn) els.installBtn.hidden = true;
+    });
+    if (els.installBtn) {
+      els.installBtn.addEventListener("click", async () => {
+        const promptEvent = state.installPrompt;
+        if (!promptEvent) {
+          els.installBtn.hidden = true;
+          return;
+        }
+        state.installPrompt = null;
+        els.installBtn.hidden = true;
+        promptEvent.prompt();
+        try { await promptEvent.userChoice; } catch (_) {}
+      });
+    }
   }
 
   const labelFor = (map, key) => map[key] || key || "—";
@@ -197,28 +904,145 @@
     ]);
   }
 
+  function toFiniteNumber(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+  }
+
+  function firstFiniteNumber(values) {
+    for (const value of values) {
+      const num = toFiniteNumber(value);
+      if (num !== null) return num;
+    }
+    return null;
+  }
+
+  function resetLibraryState() {
+    const prevToken = state.library && state.library.token ? state.library.token : 0;
+    state.library = {
+      offset: 0, loaded: 0, total: null, perLanguageTotal: null, targetTotal: null,
+      hasMore: false, loading: false, ids: new Set(), token: prevToken + 1
+    };
+    return state.library;
+  }
+
+  function renderLibrarySummary() {
+    const lib = state.library;
+    const loaded = Number(lib.loaded || 0);
+    const target = lib.targetTotal;
+    let mainText;
+    if (target !== null && target !== undefined) {
+      const suffix = lib.perLanguageTotal !== null ? " readable book(s) in this language" : " total";
+      mainText = loaded.toLocaleString() + " / " + Number(target).toLocaleString() + suffix;
+    } else {
+      mainText = loaded.toLocaleString() + " readable book(s) loaded";
+    }
+    if (lib.perLanguageTotal !== null && lib.total !== null && lib.total !== lib.perLanguageTotal) {
+      mainText += " · " + Number(lib.total).toLocaleString() + " ingested across all languages";
+    }
+    els.summary.replaceChildren(el("span", { text: mainText }));
+  }
+
+  function renderLibraryPagination(loadingMore, errorText) {
+    els.pagination.replaceChildren();
+    const lib = state.library;
+    if (!lib) return;
+    if (errorText) {
+      const retry = el("button", { type: "button", text: "Retry", onclick: () => loadMoreLibraryBooks() });
+      els.pagination.append(el("span", { class: "error", text: errorText }), retry);
+      return;
+    }
+    if (!lib.loaded && !lib.hasMore) return;
+    if (lib.hasMore) {
+      const btn = el("button", {
+        type: "button", class: "load-more", disabled: loadingMore || null,
+        text: loadingMore ? "Loading…" : "Load more"
+      });
+      btn.addEventListener("click", () => loadMoreLibraryBooks());
+      els.pagination.append(
+        el("span", { class: "page-info", text: lib.loaded.toLocaleString() + " loaded" }),
+        btn
+      );
+    } else if (lib.loaded > 0) {
+      els.pagination.append(el("span", { class: "page-info", text: "All " + lib.loaded.toLocaleString() + " readable book(s) loaded" }));
+    }
+  }
+
+  async function fetchLibraryPage(rid, append, token) {
+    const offset = append ? state.library.offset : 0;
+    try {
+      const data = await api("/api/library", { lang: state.lang, limit: LIBRARY_PAGE_SIZE, offset });
+      if (rid !== state.requestId || token !== state.library.token) return;
+      const lib = state.library;
+      const incoming = Array.isArray(data.books) ? data.books : [];
+      const perLang = firstFiniteNumber([
+        data.total_in_language, data.total_for_language, data.language_total, data.lang_total
+      ]);
+      const overall = toFiniteNumber(data.total);
+      const target = perLang !== null ? perLang : overall;
+      const newBooks = [];
+      for (const book of incoming) {
+        if (!book || typeof book !== "object") continue;
+        const key = String(book.lang || state.lang) + "|" + String(book.book_id || book.id || "") + "|" + String(book.title || "");
+        if (lib.ids.has(key)) continue;
+        lib.ids.add(key);
+        newBooks.push(book);
+      }
+      if (!append) {
+        els.results.replaceChildren();
+        if (!incoming.length) {
+          els.results.appendChild(el("p", { class: "empty", text: "No readable books ingested for this language yet." }));
+        }
+      }
+      if (newBooks.length) {
+        const frag = document.createDocumentFragment();
+        for (const book of newBooks) frag.appendChild(libraryCard(book));
+        els.results.appendChild(frag);
+      }
+      lib.loaded = lib.ids.size;
+      lib.offset = offset + incoming.length;
+      lib.total = overall;
+      lib.perLanguageTotal = perLang;
+      lib.targetTotal = target;
+      let hasMore = incoming.length >= LIBRARY_PAGE_SIZE && newBooks.length > 0;
+      if (hasMore && perLang !== null) hasMore = lib.offset < perLang;
+      lib.hasMore = hasMore;
+      lib.loading = false;
+      renderLibrarySummary();
+      renderLibraryPagination(false);
+    } catch (err) {
+      if (rid !== state.requestId || token !== state.library.token) return;
+      state.library.loading = false;
+      if (append) {
+        renderLibraryPagination(false, "Could not load more books: " + errorMessage(err));
+      } else {
+        els.summary.textContent = "";
+        els.pagination.replaceChildren();
+        els.results.replaceChildren(el("p", { class: "empty error", text: "Could not load readable library: " + errorMessage(err) }));
+      }
+    }
+  }
+
   async function loadLibraryBooks(rid) {
+    resetLibraryState();
+    const token = state.library.token;
+    state.library.loading = true;
     els.summary.textContent = "Loading readable library…";
     els.pagination.replaceChildren();
-    try {
-      const data = await api("/api/library", { lang: state.lang, limit: 200 });
-      if (rid !== state.requestId) return;
-      const books = data.books || [];
-      els.summary.replaceChildren(
-        el("span", { text: books.length.toLocaleString() + " readable book(s) in this language · " + (data.total || 0).toLocaleString() + " total ingested" })
-      );
-      renderResults([]);
-      if (!books.length) {
-        els.results.appendChild(el("p", { class: "empty", text: "No readable books ingested for this language yet." }));
-        return;
-      }
-      const frag = document.createDocumentFragment();
-      for (const book of books) frag.appendChild(libraryCard(book));
-      els.results.replaceChildren(frag);
-    } catch (err) {
-      if (rid !== state.requestId) return;
-      els.results.replaceChildren(el("p", { class: "empty error", text: "Could not load readable library: " + err.message }));
-    }
+    els.results.replaceChildren(el("p", { class: "empty", text: "Loading readable books…" }));
+    await fetchLibraryPage(rid, false, token);
+  }
+
+  async function loadMoreLibraryBooks() {
+    if (!state.readableOnly) return;
+    const lib = state.library;
+    if (!lib || lib.loading || !lib.hasMore) return;
+    lib.token += 1;
+    const token = lib.token;
+    lib.loading = true;
+    renderLibraryPagination(true);
+    await fetchLibraryPage(state.requestId, true, token);
   }
 
   async function loadTextSearch(rid) {
@@ -326,7 +1150,7 @@
     els.modalBody.replaceChildren(el("p", { text: "Loading…" }));
     try {
       const detail = await api("/api/book", { lang: book.lang, id: book.book_id });
-      renderModal(detail);
+      renderModal(detail, { lang: book.lang });
     } catch (err) {
       els.modalBody.replaceChildren(el("p", { class: "error", text: "Could not open book: " + err.message }));
     }
@@ -375,34 +1199,59 @@
     els.modalBody.replaceChildren(...nodes.filter(Boolean));
   }
 
-  function renderModal(book) {
+  function renderModal(book, options) {
+    const opts = options || {};
+    const lang = book.lang || opts.lang || state.lang;
+    const canRead = Boolean(book.readable || book.library_only);
     const rows = [
       ["Record ID", book.book_id],
       ["Author", book.author],
-      ["Subject", labelFor(FANN_LABELS, book.fann)],
-      ["School of thought", book.maslak ? labelFor(MASLAK_LABELS, book.maslak) : "Not identified"],
+      ["Subject", book.fann ? labelFor(FANN_LABELS, book.fann) : ""],
+      ["School of thought", book.maslak ? labelFor(MASLAK_LABELS, book.maslak) : (book.library_only ? "" : "Not identified")],
       ["Century (AH)", book.century ? String(book.century) : ""],
       ["Year", book.year],
-      ["Downloads / views", Number(book.downloads || 0).toLocaleString()],
-      ["Source", labelFor(SOURCE_LABELS, book.source)],
+      ["Downloads / views", (book.downloads !== undefined && book.downloads !== null) ? Number(book.downloads || 0).toLocaleString() : ""],
+      ["Source", book.source ? labelFor(SOURCE_LABELS, book.source) : ""],
       ["Source label", book.source_label],
       ["Original/uploaded title", book.alt_title]
     ].filter(([, v]) => v !== undefined && v !== null && v !== "");
 
+    const badges = [];
+    if (canRead) badges.push(el("span", { class: "badge read", text: "Archived copy" }));
+    if (book.fann) badges.push(el("span", { class: "badge", text: labelFor(FANN_LABELS, book.fann) }));
+    if (book.maslak) badges.push(el("span", { class: "badge neutral", text: labelFor(MASLAK_LABELS, book.maslak) }));
+
     const nodes = [
       el("h2", { id: "modalTitle", text: book.title || book.alt_title || book.book_id, dir: "auto" }),
       book.author ? el("p", { class: "sub", dir: "auto" }, [
-        el("button", { type: "button", class: "author-link", text: book.author, onclick: () => openAuthor(book.author) })
+        book.library_only
+          ? el("span", { class: "author-plain", text: book.author, dir: "auto" })
+          : el("button", { type: "button", class: "author-link", text: book.author, onclick: () => openAuthor(book.author) })
       ]) : null,
-      book.cover ? el("img", { class: "cover", src: book.cover, alt: "Cover of " + book.title, loading: "lazy" }) : null,
+      badges.length ? el("div", { class: "modal-badges" }, badges) : null,
+      book.cover ? el("img", { class: "cover", src: book.cover, alt: "Cover of " + (book.title || book.book_id), loading: "lazy" }) : null,
       el("dl", null, rows.flatMap(([dt, dd]) => [el("dt", { text: dt }), el("dd", { text: String(dd), dir: "auto" })])),
-      el("div", { class: "actions" }, [
-        book.readable ? el("a", { class: "primary", href: "#", text: "Read online", onclick: (ev) => { ev.preventDefault(); openReader(book.lang, book.book_id); } }) : null,
-        book.url ? el("a", { class: book.readable ? "" : "primary", href: book.url, target: "_blank", rel: "noopener noreferrer", text: "Open source page" }) : null,
-        book.pdf ? el("a", { href: book.pdf, target: "_blank", rel: "noopener noreferrer", text: "PDF" }) : null,
-        book.reader ? el("a", { href: book.reader, target: "_blank", rel: "noopener noreferrer", text: "Reader" }) : null
-      ])
     ];
+    if (canRead) {
+      nodes.push(el("div", { class: "actions" }, [
+        el("a", {
+          class: "primary", href: "#", text: "Read online — our archived copy",
+          onclick: (ev) => { ev.preventDefault(); openReader(lang, book.book_id); }
+        })
+      ]));
+    } else {
+      nodes.push(el("p", { class: "archive-note", text: "Not in our archive yet" }));
+    }
+    const originalLinks = [];
+    if (book.url) originalLinks.push(el("a", { href: book.url, target: "_blank", rel: "noopener noreferrer", text: "Open original source" }));
+    if (book.pdf) originalLinks.push(el("a", { href: book.pdf, target: "_blank", rel: "noopener noreferrer", text: "Original PDF" }));
+    if (book.reader) originalLinks.push(el("a", { href: book.reader, target: "_blank", rel: "noopener noreferrer", text: "Original reader" }));
+    if (originalLinks.length) {
+      nodes.push(el("div", { class: "source-links" }, [
+        el("h3", { text: "Original source links" }),
+        el("div", { class: "source-link-list" }, originalLinks)
+      ]));
+    }
     if (book.copies && book.copies.length) {
       nodes.push(el("div", { class: "copies" }, [
         el("strong", { text: book.copies.length + " other copy/copies of this work" }),
@@ -428,17 +1277,20 @@
     localStorage.setItem("maktaba:font", String(state.readerFont));
   }
 
-  function openReader(lang, bookId, initialQ) {
+  function openReader(lang, bookId, initialQ, initialPage) {
     closeModal();
-    state.reader = { lang, bookId, page: 1, pageCount: 1, q: initialQ || "" };
+    state.reader = { lang, bookId, page: 1, pageCount: 1, q: initialQ || "", hasText: false };
+    resetReaderAudio();
+    if (els.readerListen) { els.readerListen.disabled = true; els.readerListen.title = ""; }
     els.readerBackdrop.hidden = false;
     els.readerSearchResults.hidden = true;
     els.readerSearchResults.replaceChildren();
     els.readerSearchInput.value = initialQ || "";
     els.readerContent.textContent = "Loading…";
+    if (els.readerCopyNote) els.readerCopyNote.textContent = "Reading archived copy";
     setDirection(lang);
     applyReaderFont();
-    loadReaderPage(1).then(() => {
+    loadReaderPage(initialPage || 1).then(() => {
       if (initialQ) readerSearch(initialQ);
     }).catch((err) => {
       els.readerContent.textContent = "Could not open book: " + err.message;
@@ -448,6 +1300,8 @@
   async function loadReaderPage(page) {
     if (!state.reader) return;
     const r = state.reader;
+    resetReaderAudio();
+    if (els.readerListen) { els.readerListen.disabled = true; els.readerListen.title = ""; }
     const data = await api("/api/reader", { lang: r.lang, id: r.bookId, page });
     r.page = data.page;
     r.pageCount = data.page_count;
@@ -473,7 +1327,15 @@
     els.readerPageBottom.textContent = "Page " + data.page.toLocaleString() + " / " + data.page_count.toLocaleString();
     els.readerPrev.disabled = !data.has_prev;
     els.readerNext.disabled = !data.has_next;
-    els.readerSource.textContent = data.book.source ? "Source: " + labelFor(SOURCE_LABELS, data.book.source) : "";
+    r.hasText = Boolean((data.text || "").trim());
+    if (els.readerCopyNote) els.readerCopyNote.textContent = "Reading archived copy";
+    els.readerSource.textContent = data.book.source
+      ? "Reading archived copy · Original source: " + labelFor(SOURCE_LABELS, data.book.source)
+      : "Reading archived copy";
+    if (els.readerListen) {
+      els.readerListen.disabled = !r.hasText;
+      els.readerListen.title = r.hasText ? "Listen to page " + data.page : "No extracted text to read on this page";
+    }
     localStorage.setItem(`maktaba:progress:${r.lang}:${r.bookId}`, String(data.page));
     els.readerContent.scrollTop = 0;
     els.readerBackdrop.scrollTop = 0;
@@ -511,6 +1373,7 @@
   }
 
   function closeReader() {
+    resetReaderAudio();
     els.readerBackdrop.hidden = true;
     els.readerSearchResults.hidden = true;
     els.readerSearchResults.replaceChildren();
@@ -521,20 +1384,28 @@
   async function switchLanguage(lang) {
     if (lang === state.lang) return;
     state.lang = lang;
+    state.profile.language = lang;
+    state.voice = null;
     state.filters = {};
     state.q = "";
     state.offset = 0;
+    resetLibraryState();
     state.sort = "relevance";
     els.search.value = "";
     els.sort.value = "relevance";
     setDirection(lang);
     renderTabs();
+    renderProfile();
+    persistProfileLanguage(lang);
+    loadDaily();
+    loadPodcast();
     await loadFilters();
     await loadBooks();
   }
 
   function resetPagingAndLoad() {
     state.offset = 0;
+    resetLibraryState();
     loadBooks();
   }
 
@@ -544,6 +1415,7 @@
   }
 
   function wireEvents() {
+    setupInstallPrompt();
     els.search.addEventListener("input", debounce(() => {
       state.q = els.search.value.trim();
       resetPagingAndLoad();
@@ -553,11 +1425,13 @@
       els.search.placeholder = state.searchMode === "text" ? "Search inside book contents…" : "Search title, author, or key…";
       els.sort.disabled = state.searchMode === "text";
       state.offset = 0;
+      resetLibraryState();
       loadBooks();
     });
     els.readableOnly.addEventListener("change", () => {
       state.readableOnly = els.readableOnly.checked;
       state.offset = 0;
+      resetLibraryState();
       loadBooks();
     });
     els.readerPrev.addEventListener("click", () => { if (state.reader && state.reader.page > 1) loadReaderPage(state.reader.page - 1); });
@@ -585,6 +1459,75 @@
     });
     els.modalClose.addEventListener("click", closeModal);
     els.modalBackdrop.addEventListener("click", (ev) => { if (ev.target === els.modalBackdrop) closeModal(); });
+    if (els.genderMale) els.genderMale.addEventListener("click", () => chooseGender("male"));
+    if (els.genderFemale) els.genderFemale.addEventListener("click", () => chooseGender("female"));
+    if (els.dailyListen) els.dailyListen.addEventListener("click", toggleDailyAudio);
+    if (els.dailyAudio) {
+      els.dailyAudio.addEventListener("play", () => {
+        if (!state.dailyAudio.src) return;
+        if (els.dailyListen) els.dailyListen.textContent = "⏸ Pause";
+        if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Playing daily reading.";
+      });
+      els.dailyAudio.addEventListener("pause", () => {
+        if (!state.dailyAudio.src || els.dailyAudio.ended) return;
+        if (els.dailyListen) els.dailyListen.textContent = "▶ Resume";
+        if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Paused.";
+      });
+      els.dailyAudio.addEventListener("ended", () => {
+        if (!state.dailyAudio.src) return;
+        if (els.dailyListen) els.dailyListen.textContent = "▶ Listen";
+        if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Finished.";
+      });
+      els.dailyAudio.addEventListener("error", () => {
+        if (!state.dailyAudio.src || !els.dailyAudio.getAttribute("src")) return;
+        if (els.dailyListen) els.dailyListen.textContent = "▶ Listen";
+        if (els.dailyAudioStatus) els.dailyAudioStatus.textContent = "Audio playback error.";
+      });
+    }
+    if (els.podcastPlayer) {
+      els.podcastPlayer.addEventListener("play", () => {
+        syncPodcastButtons();
+        if (state.podcast.current) setPodcastMessage("Now playing: " + episodeTitle(state.podcast.current));
+      });
+      els.podcastPlayer.addEventListener("pause", () => {
+        if (!state.podcastAudio.src) return;
+        syncPodcastButtons();
+        if (!state.podcast.current) return;
+        setPodcastMessage((els.podcastPlayer.ended ? "Finished: " : "Paused: ") + episodeTitle(state.podcast.current));
+      });
+      els.podcastPlayer.addEventListener("ended", () => {
+        syncPodcastButtons();
+        if (state.podcast.current) setPodcastMessage("Finished: " + episodeTitle(state.podcast.current));
+      });
+      els.podcastPlayer.addEventListener("error", () => {
+        if (!state.podcastAudio.src) return;
+        setPodcastMessage("Audio playback error. The episode file may not be available yet.");
+        syncPodcastButtons();
+      });
+    }
+    if (els.readerListen) els.readerListen.addEventListener("click", toggleReaderAudio);
+    if (els.readerAudio) {
+      els.readerAudio.addEventListener("play", () => {
+        if (!state.readerAudio.src) return;
+        if (els.readerListen) els.readerListen.textContent = "⏸ Pause";
+        if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Playing page " + (state.reader ? state.reader.page : "") + ".";
+      });
+      els.readerAudio.addEventListener("pause", () => {
+        if (!state.readerAudio.src || els.readerAudio.ended) return;
+        if (els.readerListen) els.readerListen.textContent = "▶ Resume";
+        if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Paused.";
+      });
+      els.readerAudio.addEventListener("ended", () => {
+        if (!state.readerAudio.src) return;
+        if (els.readerListen) els.readerListen.textContent = "▶ Listen";
+        if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Finished.";
+      });
+      els.readerAudio.addEventListener("error", () => {
+        if (!state.readerAudio.src || !els.readerAudio.getAttribute("src")) return;
+        if (els.readerListen) els.readerListen.textContent = "▶ Listen";
+        if (els.readerAudioStatus) els.readerAudioStatus.textContent = "Audio playback error.";
+      });
+    }
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
         if (!els.readerBackdrop.hidden) closeReader();
@@ -595,15 +1538,28 @@
 
   async function init() {
     wireEvents();
+    registerServiceWorker();
+    await loadProfile();
+    if (VALID_LANGS.includes(state.profile.language)) state.lang = state.profile.language;
     try {
       state.stats = await api("/api/stats");
       const order = state.stats.language_order || [];
-      state.lang = order.includes("ur") ? "ur" : (order[0] || "ur");
+      const preferred = state.profile.language;
+      state.lang = order.includes(preferred) ? preferred : (order.includes("ur") ? "ur" : (order[0] || "ur"));
+      state.profile.language = state.lang;
       setDirection(state.lang);
       renderTabs();
+      renderProfile();
+      loadDaily();
+      loadPodcast();
       await loadFilters();
       await loadBooks();
     } catch (err) {
+      setDirection(state.lang);
+      renderTabs();
+      renderProfile();
+      loadDaily();
+      loadPodcast();
       els.results.replaceChildren(el("p", { class: "empty error", text: "Could not load catalog: " + err.message }));
     }
   }

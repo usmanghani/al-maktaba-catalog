@@ -81,17 +81,20 @@ class Library:
         with self._connect() as con:
             return {row[0] for row in con.execute("SELECT book_id FROM library WHERE lang = ?", (lang,))}
 
-    def list_books(self, lang: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    def list_books(self, lang: Optional[str] = None, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
         if not self.available:
             return []
         limit = max(1, min(int(limit), 500))
+        offset = int(offset)
+        if offset < 0:
+            raise ValueError("offset must be >= 0")
         sql = f"SELECT {', '.join(META_FIELDS)} FROM library"
         params: List[Any] = []
         if lang:
             sql += " WHERE lang = ?"
             params.append(lang)
-        sql += " ORDER BY ingested_at DESC, title ASC LIMIT ?"
-        params.append(limit)
+        sql += " ORDER BY ingested_at DESC, title ASC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
         with self._connect() as con:
             rows = con.execute(sql, params).fetchall()
         return [dict(row) for row in rows]

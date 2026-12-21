@@ -1,0 +1,22 @@
+[Unit]
+Description=Al-Maktaba daily podcast episode generation (all languages and genders)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+Environment=PATH=/home/ec2-user/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/generate_podcast.py --all --base-dir /data/maktaba/audio --catalog /data/maktaba/catalog.sqlite --library /data/maktaba/library.sqlite --skip-if-exists
+TimeoutStartSec=3600
+Nice=10
+Slice=maktaba-ingest.slice
+MemoryHigh=768M
+MemoryMax=1536M
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal

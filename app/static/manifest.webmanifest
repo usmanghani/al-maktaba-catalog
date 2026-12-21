@@ -1,0 +1,22 @@
+{
+  "name": "Al-Maktaba al-Basiqa",
+  "short_name": "Maktaba",
+  "description": "Searchable catalog of Al-Maktaba al-Basiqa with daily reading, audio recitations and an offline reader shell.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "ur",
+  "dir": "rtl",
+  "background_color": "#f6f4ee",
+  "theme_color": "#0f5132",
+  "categories": ["books", "education", "lifestyle"],
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

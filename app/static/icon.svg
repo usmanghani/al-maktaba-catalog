@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Al-Maktaba al-Basiqa">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14653f"/>
+      <stop offset="1" stop-color="#0a3b25"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffdf5"/>
+      <stop offset="1" stop-color="#efe6cf"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#d8b56a" stroke-width="4" opacity="0.45"/>
+  <!-- Open book, kept inside the maskable safe zone -->
+  <g>
+    <path d="M104 166 C150 148 206 154 256 188 L256 372 C206 338 150 332 104 350 Z" fill="url(#page)" stroke="#d8b56a" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M408 166 C362 148 306 154 256 188 L256 372 C306 338 362 332 408 350 Z" fill="url(#page)" stroke="#d8b56a" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M256 188 L256 372" stroke="#b89345" stroke-width="7" stroke-linecap="round"/>
+    <path d="M134 200 C170 189 206 194 232 214" fill="none" stroke="#0f5132" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+    <path d="M134 236 C170 225 206 230 232 250" fill="none" stroke="#0f5132" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+    <path d="M134 272 C170 261 206 266 232 286" fill="none" stroke="#0f5132" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+    <path d="M378 200 C342 189 306 194 280 214" fill="none" stroke="#0f5132" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+    <path d="M378 236 C342 225 306 230 280 250" fill="none" stroke="#0f5132" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+    <path d="M378 272 C342 261 306 266 280 286" fill="none" stroke="#0f5132" stroke-width="8" stroke-linecap="round" opacity="0.65"/>
+  </g>
+  <!-- Small sound-wave accent for the audio reading feature -->
+  <g fill="none" stroke="#d8b56a" stroke-width="10" stroke-linecap="round">
+    <path d="M206 414 C226 396 286 396 306 414"/>
+    <path d="M184 438 C222 410 290 410 328 438" opacity="0.65"/>
+  </g>
+</svg>

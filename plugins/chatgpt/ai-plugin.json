@@ -1,0 +1,22 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "Al-Maktaba al-Basiqa",
+  "name_for_model": "al_maktaba",
+  "description_for_human": "Search the Al-Maktaba Islamic library catalog, read ingested books, listen to the daily reading, and create NotebookLM source bundles.",
+  "description_for_model": "Use Al-Maktaba to search a large Urdu/Arabic/English/Hindi Islamic library catalog (/api/books), fetch book records (/api/book, /api/author), list and read ingested library books page by page (/api/library, /api/library/search, /api/reader, /api/reader/search), get the daily reading (/api/daily), synthesize speech audio for a page or text (/api/tts), export NotebookLM-ready source bundles (/api/notebook/export), and reference daily podcast RSS feeds (/feed/{lang}/{gender}.xml). Prefer citing titles, authors, and page numbers returned by the API. The user's saved profile determines the default recitation voice gender (male or female).",
+  "auth": {
+    "type": "none"
+  },
+  "api": {
+    "type": "openapi",
+    "url": "__BASE_URL__/openapi.json",
+    "is_user_authenticated": false
+  },
+  "logo_url": "__BASE_URL__/icons/icon.svg",
+  "contact_email": "support@al-maktaba.local",
+  "legal_info_url": "__BASE_URL__/",
+  "privacy_policy_url": "__BASE_URL__/",
+  "domain_allowlist": [
+    "__BASE_URL__"
+  ]
+}
