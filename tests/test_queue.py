@@ -16,7 +16,9 @@ from maktaba.queue_store import (
     prometheus_lines,
     queue_stats,
     recover_expired,
+    register_worker,
     requeue_task,
+    worker_heartbeat,
 )
 
 
@@ -82,6 +84,19 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(t["attempts"], 2)
         status = requeue_task(self.con, t["id"], "w2", "network boom again")
         self.assertEqual(status, "failed")
+
+    def test_restarted_worker_gives_back_the_task_it_was_killed_with(self):
+        self._enqueue([{"lang": "ar", "book_id": "a", "source": "s", "fann": "fiqh", "priority": 10}])
+        register_worker(self.con, "w1", 1, "host")
+        task = claim_task(self.con, "w1", max_per_source=1)
+        self.assertIsNone(claim_task(self.con, "w2", max_per_source=1))
+        register_worker(self.con, "w1", 2, "host")
+        worker_heartbeat(self.con, "w1")
+        self.assertEqual(claim_task(self.con, "w2", max_per_source=1)["id"], task["id"])
+        # Killing the worker again uses up the last attempt instead of looping.
+        register_worker(self.con, "w2", 3, "host")
+        self.assertIsNone(claim_task(self.con, "w1", max_per_source=1))
+        self.assertEqual(self.con.execute("SELECT status FROM tasks").fetchone()[0], "failed")
 
     def test_complete_and_stats(self):
         self._enqueue([

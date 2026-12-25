@@ -302,6 +302,10 @@ def register_worker(
     con: sqlite3.Connection, worker_id: str, pid: int, hostname: str, now: Optional[float] = None
 ) -> None:
     now = time.time() if now is None else now
+    # A worker that is starting holds nothing. Leases under its name are from a run that was
+    # killed, and its heartbeat would renew them forever.
+    con.execute("UPDATE tasks SET lease_until=? WHERE worker_id=? AND status='leased'", (now, worker_id))
+    recover_expired(con, now)
     con.execute(
         "INSERT INTO workers (worker_id, pid, hostname, started_at, heartbeat_at, status) "
         "VALUES (?, ?, ?, ?, ?, 'active') "
