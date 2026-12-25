@@ -311,6 +311,7 @@ class BackendFeatureTests(unittest.TestCase):
         self.assertEqual(snap["page_end"], 4)
         self.assertEqual(snap["pages_read"], 2)
         self.assertEqual(snap["audio_url"], f"/audio/daily/ur/male/{date_str}.mp3")
+        meta_path.unlink()
 
         self.assertEqual(self.get("/api/daily?lang=xx").status, 400)
 
