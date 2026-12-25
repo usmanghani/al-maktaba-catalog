@@ -116,8 +116,8 @@ class AssistantService:
         try:
             self.store.add_message(session_id, user_id, "user", text)
             turn = _Turn(self, user, session, cancel, emit)
-            # The model sometimes drops the leading slash of a reader link.
-            reply = re.sub(r"\]\((?=read\?)", "](/", turn.run())
+            # The model sometimes mangles the start of a reader link: "read?…" or "https://read?…".
+            reply = re.sub(r"\]\((?:https?:/*)?(?=read\?)", "](/", turn.run())
             self.store.add_message(session_id, user_id, "assistant", reply, turn.events)
             return {"reply": reply, "tool_events": turn.events, "stopped": cancel.is_set()}
         finally:

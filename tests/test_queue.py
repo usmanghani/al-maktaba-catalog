@@ -19,6 +19,7 @@ from maktaba.queue_store import (
     register_worker,
     requeue_task,
     worker_heartbeat,
+    worker_set_task,
 )
 
 
@@ -97,6 +98,35 @@ class QueueTests(unittest.TestCase):
         register_worker(self.con, "w2", 3, "host")
         self.assertIsNone(claim_task(self.con, "w1", max_per_source=1))
         self.assertEqual(self.con.execute("SELECT status FROM tasks").fetchone()[0], "failed")
+
+    def test_unreported_task_is_not_kept_alive_by_heartbeats(self):
+        self._enqueue([{"lang": "ar", "book_id": b, "source": "s", "priority": 10} for b in "ab"])
+        register_worker(self.con, "w1", 1, "host")
+        lost = claim_task(self.con, "w1", lease_seconds=60)  # finished, but recording the result failed
+        current = claim_task(self.con, "w1", lease_seconds=60)
+        worker_set_task(self.con, "w1", current["id"], "b")
+        worker_heartbeat(self.con, "w1", lease_seconds=600)
+        later = claim_task(self.con, "w2", now=time.time() + 120)
+        self.assertEqual(later["id"], lost["id"])
+        self.assertIsNone(claim_task(self.con, "w2", max_per_source=9, now=time.time() + 121))
+
+    def test_idle_polling_does_not_need_the_write_lock(self):
+        self._enqueue([{"lang": "ar", "book_id": b, "source": "s", "priority": 10} for b in "ab"])
+        claim_task(self.con, "w1", max_per_source=1)
+        other = connect_queue(self.db, busy_timeout_ms=1)
+        self.addCleanup(other.close)
+        self.con.execute("BEGIN IMMEDIATE")
+        self.assertIsNone(claim_task(other, "w2", max_per_source=1))
+        self.con.rollback()
+        self.assertIsNotNone(claim_task(other, "w2", max_per_source=2))
+
+    def test_limits_count_per_type_when_asked(self):
+        self._enqueue([{"lang": "ar", "book_id": "book", "source": "s", "priority": 9},
+                       {"lang": "ar", "book_id": "scan", "source": "s", "priority": 5, "task_type": "ocr"}])
+        claim_task(self.con, "w1", max_per_source=1)
+        self.assertIsNone(claim_task(self.con, "o1", max_per_source=1, allowed_types=["ocr"]))
+        self.assertEqual(claim_task(self.con, "o1", max_per_source=1, allowed_types=["ocr"],
+                                    same_type_source_limit=True)["book_id"], "scan")
 
     def test_complete_and_stats(self):
         self._enqueue([

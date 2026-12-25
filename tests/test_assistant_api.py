@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -558,9 +559,9 @@ class AssistantApiTests(unittest.TestCase):
         self.assertIn("batch", json.loads(data)["error"]["message"])
         send = {"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": {
             "message": {"messageId": "m0", "role": "ROLE_USER", "parts": [{"text": "hello"}]}}}
-        with mock.patch("maktaba.llm.stream_chat", return_value=model_reply("See [a book](read?lang=ur&id=x).")):
+        with mock.patch("maktaba.llm.stream_chat", return_value=model_reply("See [a book](read?lang=ur&id=x) and [another](https://read?lang=ur&id=y).")):
             _, _, data = self.request("POST", "/a2a", send, headers=bearer)
-        self.assertRegex(data.decode(), r"\]\(https?://[^)]+/read\?lang=ur")
+        self.assertEqual(len(re.findall(r"\]\(https?://[^/)]+/read\?lang=ur", data.decode())), 2)
         with mock.patch.dict(os.environ, {"MAKTABA_CHAT_DAILY_LIMIT": "0"}), mock.patch("maktaba.llm.stream_chat") as model:
             _, _, data = self.request("POST", "/a2a", {"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": {
                 "message": {"messageId": "m1", "role": "ROLE_USER", "parts": [{"text": "hello"}]}}}, headers=bearer)

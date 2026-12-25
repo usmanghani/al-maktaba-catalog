@@ -44,6 +44,8 @@ CREATE INDEX IF NOT EXISTS idx_tasks_source_status
     ON tasks(source, status, lease_until);
 CREATE INDEX IF NOT EXISTS idx_tasks_finished
     ON tasks(finished_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_ready
+    ON tasks(status, priority DESC, id);
 CREATE INDEX IF NOT EXISTS idx_tasks_worker
     ON tasks(worker_id, status);
 
@@ -161,6 +163,33 @@ def recover_expired(con: sqlite3.Connection, now: Optional[float] = None) -> Dic
     return {"requeued": requeued, "failed": failed}
 
 
+def _next_task(
+    con: sqlite3.Connection,
+    now: float,
+    max_per_source: int,
+    source_limits: Dict[str, int],
+    allowed_types: Optional[List[str]],
+    same_type_source_limit: bool,
+) -> Optional[sqlite3.Row]:
+    """The task to lease next: highest priority whose source has a free slot."""
+    kind = "COALESCE(task_type,'book')" if same_type_source_limit else "''"
+    where, params = "status='queued' AND (available_at IS NULL OR available_at <= ?)", [now]
+    for source, task_type, active in con.execute(
+        f"SELECT COALESCE(source,''), {kind}, COUNT(*) FROM tasks WHERE status='leased' AND lease_until > ? GROUP BY 1, 2",
+        (now,),
+    ).fetchall():
+        if active >= source_limits.get(source, max_per_source):
+            where += f" AND NOT (COALESCE(source,'') = ? AND {kind} = ?)"
+            params += [source, task_type]
+    if allowed_types:
+        where += f" AND COALESCE(task_type,'book') IN ({','.join('?' for _ in allowed_types)})"
+        params += allowed_types
+    return con.execute(
+        "SELECT id, lang, book_id, source, fann, priority, task_type, payload, attempts, max_attempts "
+        f"FROM tasks INDEXED BY idx_tasks_ready WHERE {where} ORDER BY priority DESC, id LIMIT 1", params,
+    ).fetchone()
+
+
 def claim_task(
     con: sqlite3.Connection,
     worker_id: str,
@@ -173,43 +202,15 @@ def claim_task(
 ) -> Optional[Dict[str, Any]]:
     """Atomically lease one queued task, respecting per-source concurrency."""
     now = time.time() if now is None else now
+    wanted = (now, max_per_source, source_limits or {}, allowed_types, same_type_source_limit)
+    # Idle workers poll every second: look first, and take the write lock only when there is work.
+    expired = con.execute("SELECT 1 FROM tasks WHERE status='leased' AND lease_until <= ? LIMIT 1", (now,)).fetchone()
+    if expired is None and _next_task(con, *wanted) is None:
+        return None
     try:
         con.execute("BEGIN IMMEDIATE")
         recover_expired(con, now)
-        if source_limits:
-            case_sql = "CASE " + " ".join(
-                "WHEN COALESCE(q.source,'') = ? THEN ?" for _ in source_limits
-            ) + " ELSE ? END"
-            limit_params: List[Any] = []
-            for src, lim in source_limits.items():
-                limit_params.extend([src, int(lim)])
-            limit_params.append(int(max_per_source))
-            limit_expr = case_sql
-        else:
-            limit_expr = "?"
-            limit_params = [int(max_per_source)]
-        type_sql = ""
-        type_params: List[Any] = []
-        if allowed_types:
-            ph = ",".join("?" for _ in allowed_types)
-            type_sql = f" AND COALESCE(q.task_type,'book') IN ({ph})"
-            type_params = list(allowed_types)
-        same_type_sql = ""
-        if same_type_source_limit:
-            same_type_sql = " AND COALESCE(a.task_type,'book') = COALESCE(q.task_type,'book') "
-        row = con.execute(
-            "SELECT q.id, q.lang, q.book_id, q.source, q.fann, q.priority, q.task_type, q.payload, "
-            "q.attempts, q.max_attempts "
-            "FROM tasks q "
-            "WHERE q.status='queued' AND (q.available_at IS NULL OR q.available_at <= ?) "
-            f"{type_sql} "
-            "AND (SELECT COUNT(*) FROM tasks a WHERE a.status='leased' "
-            "     AND a.lease_until > ? AND COALESCE(a.source,'') = COALESCE(q.source,'') "
-            f"     {same_type_sql}) "
-            f"< ({limit_expr}) "
-            "ORDER BY q.priority DESC, q.id ASC LIMIT 1",
-            (now, *type_params, now, *limit_params),
-        ).fetchone()
+        row = _next_task(con, *wanted)
         if row is None:
             con.commit()
             return None
@@ -318,12 +319,17 @@ def register_worker(
 
 
 def worker_heartbeat(con: sqlite3.Connection, worker_id: str, lease_seconds: int = 300) -> None:
+    """Report the worker alive and extend the lease of the task it is working on.
+
+    Other leases under its name belong to tasks whose result was never recorded; they
+    must expire so that the tasks run again.
+    """
     now = time.time()
     con.execute("UPDATE workers SET heartbeat_at=? WHERE worker_id=?", (now, worker_id))
     con.execute(
         "UPDATE tasks SET lease_until=?, last_heartbeat=? "
-        "WHERE worker_id=? AND status='leased'",
-        (now + lease_seconds, now, worker_id),
+        "WHERE worker_id=? AND status='leased' AND id=(SELECT current_task_id FROM workers WHERE worker_id=?)",
+        (now + lease_seconds, now, worker_id, worker_id),
     )
     con.commit()
 
