@@ -13,8 +13,9 @@ ExecStart=/data/tools/meilisearch/meilisearch --http-addr 127.0.0.1:7700 --db-pa
 Restart=always
 RestartSec=3
 LimitNOFILE=65536
-MemoryHigh=1G
-MemoryMax=2G
+# At 1G the indexer spent all its time re-reading its own files and stopped answering searches.
+MemoryHigh=2500M
+MemoryMax=3G
 NoNewPrivileges=true
 StandardOutput=journal
 StandardError=journal

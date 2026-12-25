@@ -1,0 +1,24 @@
+[Unit]
+Description=Al-Maktaba page alignment of stored book text
+After=network-online.target agentfs.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+Environment=TMPDIR=/data/maktaba/realign-tmp
+ExecStartPre=/usr/bin/rm -rf /data/maktaba/realign-tmp
+ExecStartPre=/usr/bin/mkdir -p /data/maktaba/realign-tmp
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/realign_library.py --workers 4
+TimeoutStopSec=300
+Nice=5
+Slice=maktaba-ingest.slice
+MemoryHigh=900M
+MemoryMax=1400M
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal

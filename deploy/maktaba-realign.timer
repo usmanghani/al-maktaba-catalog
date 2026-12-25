@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily page alignment of newly stored books that arrived without page breaks
+
+[Timer]
+OnCalendar=*-*-* 05:20:00
+Persistent=true
+Unit=maktaba-realign.service
+
+[Install]
+WantedBy=timers.target

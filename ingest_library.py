@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS library (
     source_page TEXT NOT NULL DEFAULT '',
     source_pdf TEXT NOT NULL DEFAULT '',
     ingested_at TEXT NOT NULL,
+    -- 1 when library_pages.page_no is the PDF's own page number.
+    page_aligned INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (lang, book_id)
 );
 CREATE TABLE IF NOT EXISTS library_pages (
@@ -181,6 +183,12 @@ def split_pages(text: str, max_chars: int = 3200) -> List[str]:
         pages.append(rest[:cut].strip())
         rest = rest[cut:].strip()
     return pages
+
+
+def pdf_page_count(pdf_path: Path) -> int:
+    proc = subprocess.run(["pdfinfo", str(pdf_path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
+    found = re.search(rb"^Pages:\s+(\d+)", proc.stdout, re.M)
+    return int(found.group(1)) if found else 0
 
 
 def extract_pdf_text(pdf_path: Path, timeout: int = 240) -> str:
@@ -433,6 +441,14 @@ def init_library_db(db_path: Path) -> sqlite3.Connection:
     except sqlite3.OperationalError:
         pass
     con.executescript(LIBRARY_SCHEMA)
+    if "page_aligned" not in {row[1] for row in con.execute("PRAGMA table_info(library)")}:
+        try:
+            con.execute("ALTER TABLE library ADD COLUMN page_aligned INTEGER NOT NULL DEFAULT 0")
+            # OCR reads page images one by one, so its numbers were always right.
+            con.execute("UPDATE library SET page_aligned=1 WHERE content_source='vlm_ocr'")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc):  # Another worker starting up got there first.
+                raise
     con.commit()
     return con
 
@@ -534,7 +550,10 @@ def ingest_one(
             return "skip:no_pdf_url"
 
         text_source = "pdftotext"
-        text = normalize_text(extract_pdf_text(pdf_path), cand.get("source") or "")
+        raw_text = extract_pdf_text(pdf_path)
+        pdf_pages = pdf_page_count(pdf_path)
+        page_aligned = 0 < pdf_pages == raw_text.count("\f")
+        text = normalize_text(raw_text, cand.get("source") or "")
         if txt_url:
             try:
                 req = urllib.request.Request(txt_url, headers={"User-Agent": USER_AGENT})
@@ -542,10 +561,14 @@ def ingest_one(
                     raw = resp.read(min(8 * 1024 * 1024, 4 * 1024 * 1024))
                 djvu = normalize_text(raw.decode("utf-8", "replace"))
                 pdf_ok, _ = text_quality_ok(text, lang)
-                pdf_pages = len(split_pages(text))
                 djvu_ok, _ = text_quality_ok(djvu, lang)
                 if len(djvu) > len(text) or (djvu_ok and not pdf_ok):
-                    text = _paged_archive_text(txt_url, pdf_pages) or djvu
+                    try:
+                        paged = paged_archive_text(txt_url, pdf_pages)
+                    except (OSError, ValueError, SyntaxError):  # ElementTree's ParseError is a SyntaxError.
+                        paged = ""
+                    # Unpaged text is still searchable; realign_library.py retries its page numbers.
+                    text, page_aligned = paged or djvu, bool(paged)
                     text_source = "archive_djvu"
             except Exception:
                 pass
@@ -610,13 +633,14 @@ def ingest_one(
         con.execute(
             "INSERT INTO library (lang, book_id, title, author, fann, maslak, century, s3_prefix, "
             "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
-            "content_source, source, source_page, source_pdf, ingested_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "content_source, source, source_page, source_pdf, ingested_at, page_aligned) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
                 cand.get("maslak", ""), cand.get("century"), prefix, original_key, pdf_size, sha,
                 text_key, len(text), page_count, text_source, cand.get("source", ""),
                 cand.get("page", "") or cand.get("url", ""), cand.get("pdf", "") or resolved_pdf_url, now,
+                int(page_aligned),
             ),
         )
         con.executemany(
@@ -632,14 +656,16 @@ def ingest_one(
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def _paged_archive_text(txt_url: str, pdf_pages: int) -> str:
-    """archive.org OCR with page breaks, or '' when it does not match this PDF page for page."""
+def paged_archive_text(url: str, pdf_pages: int) -> str:
+    """archive.org OCR with a form feed after every page, or '' when it does not match the PDF page for page.
+
+    ``url`` is the item's PDF or ``_djvu.txt``; both sit beside the ``_djvu.xml`` read here.
+    """
     from maktaba.documents import archive_page_texts
-    try:
-        pages = archive_page_texts(re.sub(r"_djvu\.txt$", "_djvu.xml", txt_url))
-    except (OSError, ValueError, SyntaxError):  # ElementTree's ParseError is a SyntaxError.
+    pages = archive_page_texts(re.sub(r"(?:(?:_text)?\.pdf|_djvu\.txt)$", "_djvu.xml", url, flags=re.I))
+    if not pages or len(pages) != pdf_pages:
         return ""
-    return normalize_text("\f".join(pages)) if len(pages) == pdf_pages else ""
+    return normalize_text("".join(page + "\f" for page in pages))
 
 
 def candidate_order(cands: List[Dict[str, Any]], per_bucket: int) -> List[Dict[str, Any]]:

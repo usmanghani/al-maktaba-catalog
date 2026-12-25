@@ -158,6 +158,18 @@ class MeilisearchClient:
                 self.wait_task((task or {}).get("taskUid"), timeout=600)
         return len(docs)
 
+    def delete_pages_after(self, lang: str, book_id: str, last: int) -> None:
+        """Drop indexed pages beyond the end of a book whose text was replaced."""
+        body = {
+            "q": "", "limit": 1, "sort": ["page:desc"], "attributesToRetrieve": ["page"],
+            "filter": f'lang = "{_escape_filter(lang)}" AND book_id = "{_escape_filter(book_id)}"',
+        }
+        hits = (self._request("POST", f"/indexes/{self.index}/search", body) or {}).get("hits") or []
+        indexed = int(hits[0].get("page") or 0) if hits else 0
+        if indexed > last:
+            self._request("POST", f"/indexes/{self.index}/documents/delete-batch",
+                          [_page_id(lang, book_id, page) for page in range(last + 1, indexed + 1)])
+
     def search_books(self, q: str, lang: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
         query = (q or "").strip()
         if not query:
@@ -166,7 +178,8 @@ class MeilisearchClient:
         body: Dict[str, Any] = {
             "q": query,
             "limit": min(200, max(limit * 8, 40)),
-            "attributesToRetrieve": ["lang", "book_id", "title", "author", "fann", "maslak", "century", "source", "page"],
+            "attributesToRetrieve": ["lang", "book_id", "title", "author", "fann", "maslak", "century", "source",
+                                     "page", "content_source", "page_aligned"],
             "attributesToCrop": ["text"],
             "cropLength": 24,
             "highlightPreTag": "⟦",
@@ -196,7 +209,8 @@ class MeilisearchClient:
                 "maslak": hit.get("maslak"),
                 "century": hit.get("century"),
                 "source": hit.get("source"),
-                "page": hit.get("page"),
+                # Entries indexed before pages were aligned count text chunks, not pages.
+                "page": hit.get("page") if hit.get("page_aligned") or hit.get("content_source") == "vlm_ocr" else None,
                 "snippet": snippet,
             }
             if len(order) >= limit:
@@ -239,6 +253,10 @@ def _escape_filter(value: str) -> str:
     return str(value).replace("\\", "\\\\").replace('"', '\\"')
 
 
+def _page_id(lang: str, book_id: str, page: int) -> str:
+    return hashlib.sha1(f"{lang}\0{book_id}\0{page}".encode("utf-8")).hexdigest()
+
+
 def get_search_client() -> MeilisearchClient:
     backend = os.environ.get("MAKTABA_SEARCH_BACKEND", "meilisearch").lower()
     if backend in ("meili", "meilisearch", ""):
@@ -248,7 +266,7 @@ def get_search_client() -> MeilisearchClient:
 
 def _book_docs(con: sqlite3.Connection, lang: str, book_id: str) -> Tuple[int, List[Dict[str, Any]]]:
     row = con.execute(
-        "SELECT lang, book_id, title, author, fann, maslak, century, source, content_source "
+        "SELECT lang, book_id, title, author, fann, maslak, century, source, content_source, page_aligned "
         "FROM library WHERE lang = ? AND book_id = ?",
         (lang, book_id),
     ).fetchone()
@@ -259,7 +277,7 @@ def _book_docs(con: sqlite3.Connection, lang: str, book_id: str) -> Tuple[int, L
         (lang, book_id),
     ).fetchall()
     # Callers may pass a connection with either sqlite3.Row or tuple rows.
-    # The SELECT order is fixed: lang, book_id, title, author, fann, maslak, century, source, content_source.
+    # The SELECT order is fixed: lang, book_id, title, author, fann, maslak, century, source, content_source, page_aligned.
     title = row[2] or ""
     author = row[3] or ""
     fann = row[4] or ""
@@ -267,12 +285,12 @@ def _book_docs(con: sqlite3.Connection, lang: str, book_id: str) -> Tuple[int, L
     century = row[6]
     source = row[7] or ""
     content_source = row[8] or ""
+    page_aligned = bool(row[9])
     docs: List[Dict[str, Any]] = []
     for page_row in pages:
         page_no, text = page_row[0], page_row[1]
-        doc_id = hashlib.sha1(f"{lang}\0{book_id}\0{page_no}".encode("utf-8")).hexdigest()
         docs.append({
-            "id": doc_id,
+            "id": _page_id(lang, book_id, page_no),
             "lang": lang,
             "book_id": book_id,
             "title": title,
@@ -282,6 +300,7 @@ def _book_docs(con: sqlite3.Connection, lang: str, book_id: str) -> Tuple[int, L
             "century": century,
             "source": source,
             "content_source": content_source,
+            "page_aligned": page_aligned,
             "page": page_no,
             "text": text or "",
         })
@@ -296,6 +315,7 @@ def reindex_book_from_con(
     _, docs = _book_docs(con, lang, book_id)
     if not docs:
         return 0
+    client.delete_pages_after(lang, book_id, docs[-1]["page"])
     return client.upsert_pages(docs, wait=wait)
 
 

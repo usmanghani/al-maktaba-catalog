@@ -300,8 +300,8 @@ def process_ocr_task(
         lib_con.execute(
             "INSERT INTO library (lang, book_id, title, author, fann, maslak, century, s3_prefix, "
             "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
-            "content_source, source, source_page, source_pdf, ingested_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "content_source, source, source_page, source_pdf, ingested_at, page_aligned) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
             (
                 lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
                 cand.get("maslak", ""), cand.get("century"), prefix, original_key, pdf_size, sha,

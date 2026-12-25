@@ -91,6 +91,21 @@ class ExternalSearchTests(unittest.TestCase):
         self.assertEqual(body["attributesToCrop"], ["text"])
         self.assertEqual(body["highlightPreTag"], "⟦")
 
+    def test_page_numbers_are_only_given_for_aligned_text(self):
+        hits = [{"lang": "ur", "book_id": "old", "page": 7, "content_source": "archive_djvu"},
+                {"lang": "ur", "book_id": "new", "page": 7, "content_source": "archive_djvu", "page_aligned": True},
+                {"lang": "ur", "book_id": "ocr", "page": 7, "content_source": "vlm_ocr"}]
+        with mock.patch.object(self.client, "_request", return_value={"hits": hits}):
+            pages = {r["book_id"]: r["page"] for r in self.client.search_books("x")}
+        self.assertEqual(pages, {"old": None, "new": 7, "ocr": 7})
+
+    def test_pages_past_the_end_are_removed(self):
+        self.client.delete_pages_after("ur", "b1", 0)  # The fake index reports page 1 as the last.
+        path, body, _ = _FakeMeiliHandler.requests[-1]
+        self.assertEqual((path, len(body)), ("/indexes/maktaba_pages/documents/delete-batch", 1))
+        self.client.delete_pages_after("ur", "b1", 1)
+        self.assertTrue(_FakeMeiliHandler.requests[-1][0].endswith("/search"))
+
     def test_search_book_filter_sort_and_limit(self):
         data = self.client.search_book("ur", 'b"1', "نماز", limit=2)
         self.assertEqual(data["total"], 2)

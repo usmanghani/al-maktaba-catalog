@@ -130,11 +130,11 @@ def enqueue_index_task(
         "VALUES (?, ?, 'index', 'search', ?, 'index', ?, ?, ?, 5)",
         (lang, synthetic_id, int(priority), payload, now, now),
     )
-    # Re-arm failed/terminal index tasks (e.g. Meili was temporarily down).
+    # Re-arm finished index tasks: the book's text has changed since.
     con.execute(
         "UPDATE tasks SET status='queued', attempts=0, worker_id=NULL, lease_until=NULL, "
         "available_at=?, finished_at=NULL, error=NULL, result=NULL "
-        "WHERE lang=? AND book_id=? AND status IN ('failed','skipped')",
+        "WHERE lang=? AND book_id=? AND status IN ('done','failed','skipped')",
         (now, lang, synthetic_id),
     )
     con.commit()

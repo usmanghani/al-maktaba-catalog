@@ -133,8 +133,10 @@ Meilisearch (`maktaba_pages`, one doc per page).
 Text extraction rules:
 - direct PDFs: `pdftotext -enc UTF-8`; `kitabosunnat` RTL font streams are reversed back to
   logical order; bidi control characters stripped.
-- archive.org single-PDF items: original PDF + `_djvu.txt` sidecar, preferring OCR text when
-  the PDF text layer is missing or fails script-quality checks (e.g. legacy Hindi fonts).
+- archive.org single-PDF items: original PDF + archive.org OCR, preferring OCR text when
+  the PDF text layer is missing or fails script-quality checks (e.g. legacy Hindi fonts). Pages come from
+  `_djvu.xml` when its page count equals the PDF's; otherwise the text is stored in chunks with
+  `page_aligned=0`, and search results for it carry no page number.
 - quality gates skip watermark-only/repetitive PDFs, sparse text layers (<180 chars/page), and
   non-Devanagari Hindi gibberish; skipped records are not uploaded.
 - scanned/image-only books: `ocr_worker.py` rasterizes PDF pages (`pdftoppm`, 150 DPI/1400px),
@@ -165,6 +167,10 @@ components run as enabled systemd services (`deploy/`):
 - `meilisearch.service` — external full-text search on `127.0.0.1:7700` (1.10.3, local disk
   `/data/meilisearch`);
   `maktaba-search-reindex.service` — detached Meilisearch backfill for existing library pages.
+- `maktaba-realign.service` + daily `.timer` — `realign_library.py` rewrites books whose text was stored in
+  fixed-size chunks so that page numbers match the PDF. Safe to stop and restart. Progress:
+  `journalctl -u maktaba-realign`; done books have `library.page_aligned=1`; books that cannot be aligned
+  are listed with a reason in `realign_failures` (`--retry-failed` tries them again).
 - `maktaba-ocr-worker@1..2.service` — dedicated VLM OCR/page-image workers; they wait for
   OpenRouter config instead of burning tasks until `/data/maktaba/secrets/openrouter.key` exists.
   Default model `qwen/qwen3-vl-30b-a3b-instruct` (open-weights multilingual VLM on OpenRouter);

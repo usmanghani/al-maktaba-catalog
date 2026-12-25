@@ -383,13 +383,8 @@ class AgentToolbox:
             results = _library_search(self.library, lang or "ur", q, limit=limit)
         out = []
         for r in results[:limit]:
-            book = self.library.get_book(r.get("lang") or lang or "ur", r.get("book_id")) or {}
-            # Only OCR'd books are indexed by real page number; search_in_book
-            # resolves exact pages for the others.
-            exact = book.get("content_source") in ("vlm_ocr", "ocr")
-            entry = {k: r.get(k) for k in ("lang", "book_id", "title", "author", "fann", "source", "snippet") if r.get(k)}
-            if exact and r.get("page"):
-                entry["page"] = r["page"]
+            # A hit without a page comes from text that is not page-aligned; search_in_book finds the page.
+            entry = {k: r.get(k) for k in ("lang", "book_id", "title", "author", "fann", "source", "snippet", "page") if r.get(k)}
             entry["read_url"] = self._read_url(entry.get("lang") or "ur", entry.get("book_id"), entry.get("page"))
             out.append(entry)
         return {"query": q, "lang": lang, "results": out}
