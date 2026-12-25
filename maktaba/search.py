@@ -42,6 +42,9 @@ class SearchError(RuntimeError):
     pass
 
 
+_INDEX_READY: set = set()
+
+
 class MeilisearchClient:
     """Minimal stdlib HTTP client for Meilisearch."""
 
@@ -50,6 +53,7 @@ class MeilisearchClient:
         self.api_key = api_key if api_key is not None else read_secret("MEILI_MASTER_KEY", DEFAULT_KEY_FILE)
         self.index = index or os.environ.get("MAKTABA_MEILI_INDEX") or DEFAULT_INDEX
         self.backend = "meilisearch"
+        self._index_ready = False
 
     def _request(
         self, method: str, path: str, body: Any = None, params: Optional[Dict[str, Any]] = None, timeout: float = 30.0
@@ -98,10 +102,16 @@ class MeilisearchClient:
         raise SearchError(f"meilisearch task {task_uid} timed out after {timeout}s")
 
     def ensure_index(self) -> None:
+        # Check/setup the index once per process; doing GET + PATCH /settings on
+        # every book caused a retry storm and starved Meilisearch's HTTP loop.
+        key = (self.url, self.index)
+        if self._index_ready or key in _INDEX_READY:
+            self._index_ready = True
+            return
         try:
-            self._request("GET", f"/indexes/{self.index}")
+            self._request("GET", f"/indexes/{self.index}", timeout=60)
         except SearchError:
-            task = self._request("POST", "/indexes", {"uid": self.index, "primaryKey": "id"})
+            task = self._request("POST", "/indexes", {"uid": self.index, "primaryKey": "id"}, timeout=60)
             self.wait_task((task or {}).get("taskUid"))
         settings = {
             "searchableAttributes": ["title", "author", "text"],
@@ -111,17 +121,23 @@ class MeilisearchClient:
             "pagination": {"maxTotalHits": 10000},
             "typoTolerance": {"enabled": True},
         }
-        task = self._request("PATCH", f"/indexes/{self.index}/settings", settings)
+        task = self._request("PATCH", f"/indexes/{self.index}/settings", settings, timeout=60)
         self.wait_task((task or {}).get("taskUid"))
+        _INDEX_READY.add(key)
+        self._index_ready = True
 
     def upsert_pages(self, docs: List[Dict[str, Any]], wait: bool = True) -> int:
         if not docs:
             return 0
-        task = self._request(
-            "POST", f"/indexes/{self.index}/documents", docs, params={"primaryKey": "id"}, timeout=60
-        )
-        if wait:
-            self.wait_task((task or {}).get("taskUid"), timeout=180)
+        # Keep payloads modest so Meilisearch's indexer can flush between batches.
+        chunk_size = 400
+        for start in range(0, len(docs), chunk_size):
+            chunk = docs[start : start + chunk_size]
+            task = self._request(
+                "POST", f"/indexes/{self.index}/documents", chunk, params={"primaryKey": "id"}, timeout=120
+            )
+            if wait:
+                self.wait_task((task or {}).get("taskUid"), timeout=600)
         return len(docs)
 
     def search_books(self, q: str, lang: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:

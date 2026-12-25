@@ -155,6 +155,10 @@ def refresh_index(
             raise RuntimeError(f"missing vendored harvest script: {harvest_script}")
         env = os.environ.copy()
         env.setdefault("USE_TELEGRAM", "1")
+        # Rekhta's listing/WAF crawl can consume the whole daily window; use
+        # cached Rekhta metadata on scheduled refreshes and run harvest.py
+        # manually without this flag when updating Rekhta.
+        env.setdefault("SKIP_REKHTA", "1")
         if harvest_env:
             env.update(harvest_env)
         log(f"running vendored harvest: {harvest_script}")

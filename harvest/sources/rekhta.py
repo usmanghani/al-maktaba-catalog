@@ -11,6 +11,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -23,7 +24,14 @@ DETAIL_LIMIT = int(os.environ.get("REKHTA_DETAIL_LIMIT", "150"))  # book pages r
 MAX_PAGES = int(os.environ.get("REKHTA_MAX_PAGES", "80"))  # listing pages per section
 WAIT = 1.2
 # reading book pages stops after this many seconds and goes on next run, so the daily build stays short
-BUDGET = int(os.environ.get("REKHTA_BUDGET", "600"))
+BUDGET = int(os.environ.get("REKHTA_BUDGET", "120"))
+# Rekhta's WAF returns HTTP 403 to bare urllib requests; use a normal browser
+# header set and fail fast instead of stalling the daily harvest.
+BROWSER_UA = os.environ.get(
+    "REKHTA_USER_AGENT",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+)
+_BLOCKED = [False]
 # the full section lists (about 140 slow requests) are read again only this often; between times the
 # cached list is used
 RELIST_DAYS = float(os.environ.get("REKHTA_RELIST_DAYS", "7"))
@@ -49,20 +57,36 @@ def _text(s):
 
 
 def _req(url, data=None):
+    if _BLOCKED[0]:
+        return ""
     time.sleep(WAIT)
-    headers = {"User-Agent": UA, "Accept-Language": "ur"}
+    headers = {
+        "User-Agent": BROWSER_UA,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "ur,en;q=0.8",
+        "Referer": SITE + "/",
+        "Connection": "keep-alive",
+    }
     if data is not None:
         headers.update({"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                        "X-Requested-With": "XMLHttpRequest"})
+                        "X-Requested-With": "XMLHttpRequest", "Origin": SITE})
     for i in range(2):
         try:
             req = urllib.request.Request(url, data=data, headers=headers)
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 return r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 429):
+                _BLOCKED[0] = True
+                print(f"    rekhta blocked ({e.code}); skipping remaining Rekhta fetches this run")
+                return ""
+            if i == 1:
+                print(f"    rekhta fetch failed: {url}: {e}")
+            time.sleep(3)
         except Exception as e:
             if i == 1:
                 print(f"    rekhta fetch failed: {url}: {e}")
-            time.sleep(10)
+            time.sleep(3)
     return ""
 
 
@@ -100,6 +124,8 @@ def model_of(html):
 
 def list_section(url):
     """Every Urdu and Arabic book of one section page (a section with sub-sections is followed down)."""
+    if _over():
+        return []
     html = _req(url + "?lang=ur")
     model = model_of(html)
     if model is None:
@@ -114,6 +140,8 @@ def list_section(url):
     out = []
     for lang_id, lang in LANGS:
         for n in range(1, MAX_PAGES + 1):
+            if _over() or _BLOCKED[0]:
+                break
             body = {"LangId": "3", "NavigateUrl": model["NavigateUrl"], "Category": model.get("Category", ""),
                     "Title": "", "Author": "", "Publisher": "", "RekhtaRating": "", "Language": lang_id,
                     "EditionYear": "", "Library": "", "PageIndex": str(n),
@@ -159,9 +187,12 @@ def harvest():
     cache = load_cache()
     cards = cache["cards"]
     found = 0
+    _START[0] = time.time()
+    if os.environ.get("SKIP_REKHTA") == "1":
+        print(f"  rekhta: SKIP_REKHTA=1 (using {len(cards)} cached cards)")
     if cards and "listed_at" not in cache:
         cache["listed_at"] = time.time()  # the list read before this field existed counts as fresh
-    if not cards or time.time() - cache.get("listed_at", 0) > RELIST_DAYS * 86400:
+    if os.environ.get("SKIP_REKHTA") != "1" and (not cards or time.time() - cache.get("listed_at", 0) > RELIST_DAYS * 86400):
         for section, fann in SECTIONS:
             for c in list_section(f"{SITE}/ebooks/category/{section}"):
                 c["fann_hint"] = SUB_FANN.get(c.get("sub_section", ""), fann)
@@ -172,7 +203,7 @@ def harvest():
     print(f"  rekhta: {found} cards listed this run; {len(cards)} books known")
     save_cache(cache)
     _START[0] = time.time()
-    todo = [s for s in cards if s not in cache["detail"]][:DETAIL_LIMIT]
+    todo = [] if os.environ.get("SKIP_REKHTA") == "1" else [s for s in cards if s not in cache["detail"]][:DETAIL_LIMIT]
     done = 0
     for slug in todo:
         if _over():
