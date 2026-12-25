@@ -1,0 +1,11 @@
+[Unit]
+Description=Run OMP housekeeping and work-request pulse four times daily
+
+[Timer]
+OnCalendar=*-*-* 08,13,18,23:00:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+Unit=omp-housekeeping.service
+
+[Install]
+WantedBy=timers.target

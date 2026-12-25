@@ -1,0 +1,19 @@
+[Unit]
+Description=OMP scheduled housekeeping, agentfs report, and work request
+After=network-online.target agentfs.service maktaba-catalog.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+Environment=HOME=/home/ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/scripts/omp_housekeeping.py
+TimeoutStartSec=300
+Nice=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
