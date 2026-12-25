@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -76,33 +77,52 @@ def _cost_for(info: Dict[str, Any], chars: int) -> float:
     return round(rate * chars, 8)
 
 
+def _usage_path() -> Path:
+    return Path(os.environ.get("MAKTABA_TTS_USAGE_LOG", "/data/maktaba/tts-usage.jsonl"))
+
+
+def _append_usage(row: Dict[str, Any]) -> None:
+    path = _usage_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": time.time(), **row}) + "\n")
+    except OSError:
+        pass
+
+
 def _daily_spend() -> float:
-    path = Path(os.environ.get("MAKTABA_TTS_USAGE_LOG", "/data/maktaba/tts-usage.jsonl"))
-    if not path.is_file():
-        return 0.0
-    import datetime as _dt
-    today = _dt.datetime.now(_dt.timezone.utc).date().isoformat()
+    """Dollars reserved since midnight UTC, whether or not the audio was fully delivered."""
+    now = time.time()
+    day_start = now - now % 86400
     total = 0.0
     try:
-        for line in path.read_text(encoding="utf-8").splitlines()[-2000:]:
-            try:
-                row = json.loads(line)
-            except Exception:
-                continue
-            ts = float(row.get("ts") or 0)
-            day = time.strftime("%Y-%m-%d", time.gmtime(ts))
-            if day == today and row.get("ok"):
-                total += float(row.get("est_cost_usd") or 0)
+        lines = _usage_path().read_text(encoding="utf-8").splitlines()
     except OSError:
         return 0.0
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if float(row.get("ts") or 0) < day_start:
+            break
+        if row.get("event") in ("reserve", "refund"):
+            total += float(row.get("est_cost_usd") or 0)
     return total
 
 
-def _check_budget(info: Dict[str, Any], chars: int) -> float:
+_BUDGET_LOCK = threading.Lock()
+
+
+def _reserve_budget(info: Dict[str, Any], chars: int) -> float:
+    """Charge the estimate before calling the provider, so a dropped connection still counts."""
     est = _cost_for(info, chars)
     budget = float(os.environ.get("MAKTABA_TTS_DAILY_BUDGET_USD", "0") or 0)
-    if budget > 0 and _daily_spend() + est > budget:
-        raise SpeechError(f"daily TTS budget exceeded (${budget:.2f}); falling back")
+    with _BUDGET_LOCK:
+        if budget > 0 and _daily_spend() + est > budget:
+            raise SpeechError(f"daily TTS budget exceeded (${budget:.2f}); falling back")
+        _append_usage({"event": "reserve", "est_cost_usd": est})
     return est
 
 
@@ -119,19 +139,13 @@ def _payload(text: str, lang: str, gender: str, *, stream: bool = False) -> Dict
     return body
 
 
-def _log_usage(info: Dict[str, Any], chars: int, out_bytes: int, ok: bool, elapsed: float, est_cost: Optional[float] = None) -> None:
-    path = Path(os.environ.get("MAKTABA_TTS_USAGE_LOG", "/data/maktaba/tts-usage.jsonl"))
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({
-                "ts": time.time(), "provider": "openrouter", "model": info.get("model"),
-                "lang": info.get("lang"), "gender": info.get("gender"), "voice": info.get("voice"),
-                "chars": int(chars), "bytes": int(out_bytes), "ok": bool(ok), "elapsed": round(elapsed, 2),
-                "est_cost_usd": round(float(est_cost), 8) if est_cost is not None else _cost_for(info, chars),
-            }) + "\n")
-    except OSError:
-        pass
+def _log_usage(info: Dict[str, Any], chars: int, out_bytes: int, ok: bool, elapsed: float, est_cost: float) -> None:
+    _append_usage({
+        "event": "result", "provider": "openrouter", "model": info.get("model"),
+        "lang": info.get("lang"), "gender": info.get("gender"), "voice": info.get("voice"),
+        "chars": int(chars), "bytes": int(out_bytes), "ok": bool(ok), "elapsed": round(elapsed, 2),
+        "est_cost_usd": est_cost,
+    })
 
 
 def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, Any]:
@@ -142,7 +156,6 @@ def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, An
     if len(cleaned) > max_chars:
         raise SpeechError(f"text too long for TTS ({len(cleaned)} > {max_chars} characters)")
     info = voice_for(lang, gender)
-    est_cost = _check_budget(info, len(cleaned))
     body = _payload(cleaned, lang, gender)
     out = Path(out_path)
     if out.exists() and out.is_dir():
@@ -155,6 +168,7 @@ def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, An
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Accept": "audio/mpeg"},
         method="POST",
     )
+    est_cost = _reserve_budget(info, len(cleaned))
     t0 = time.time()
     fmt = info.get("format") or "mp3"
     tmp = out.with_name(out.name + f".{os.getpid()}.tmp" + ("." + fmt if fmt != "mp3" else ""))
@@ -204,6 +218,7 @@ def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, An
             detail = exc.read().decode("utf-8", "replace")[:400]
         except Exception:
             pass
+        _append_usage({"event": "refund", "est_cost_usd": -est_cost})
         _log_usage(info, len(cleaned), 0, False, time.time() - t0, est_cost)
         raise SpeechError(f"TTS HTTP {exc.code}: {detail}") from exc
     except Exception as exc:
@@ -226,7 +241,6 @@ def stream_speech(text: str, lang: str, gender: str) -> Iterator[bytes]:
     if len(cleaned) > max_chars:
         raise SpeechError(f"text too long for TTS ({len(cleaned)} > {max_chars} characters)")
     info = voice_for(lang, gender)
-    est_cost = _check_budget(info, len(cleaned))
     body = _payload(cleaned, lang, gender, stream=True)
     url = (os.environ.get("MAKTABA_TTS_URL") or DEFAULT_URL).strip()
     key = _key()
@@ -235,6 +249,7 @@ def stream_speech(text: str, lang: str, gender: str) -> Iterator[bytes]:
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Accept": "audio/mpeg"},
         method="POST",
     )
+    est_cost = _reserve_budget(info, len(cleaned))
     t0 = time.time()
     total = 0
     try:
@@ -251,6 +266,8 @@ def stream_speech(text: str, lang: str, gender: str) -> Iterator[bytes]:
                 yield chunk
         _log_usage(info, len(cleaned), total, True, time.time() - t0, est_cost)
     except Exception as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            _append_usage({"event": "refund", "est_cost_usd": -est_cost})
         _log_usage(info, len(cleaned), total, False, time.time() - t0, est_cost)
         if isinstance(exc, SpeechError):
             raise

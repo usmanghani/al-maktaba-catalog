@@ -9,6 +9,8 @@
   <meta name="theme-color" content="#0d1612" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <!-- Small fallback shown while the 7 MB Nastaleeq font loads. -->
+  <link rel="preload" href="/static/fonts/Amiri-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/static/assistant.css">
 </head>
 <body class="assistant-body">
@@ -67,10 +69,9 @@
 
     <main class="chat-panel" aria-label="Assistant chat">
       <header class="chat-head">
-        <button id="menuBtn" type="button" class="icon-btn mobile-only" aria-label="Open collections">☰</button>
+        <button id="menuBtn" type="button" class="icon-btn mobile-only" aria-label="Open collections"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
         <div class="chat-heading">
           <h1>Assistant</h1>
-          <p>Ask for books, excerpts, notes, or audio summaries.</p>
         </div>
         <div class="mobile-tabs" role="tablist" aria-label="Panels">
           <button id="mobileChatTab" type="button" role="tab" aria-selected="true" data-view="chat">Chat</button>
@@ -87,6 +88,7 @@
           <label class="sr-only" for="chatInput">Message the assistant</label>
           <textarea id="chatInput" rows="1" placeholder="Ask the assistant to build or refine your collection…" autocomplete="off"></textarea>
           <button id="chatSend" type="submit" class="btn primary">Send</button>
+          <button id="chatStop" type="button" class="btn ghost" hidden>Stop</button>
         </form>
       </div>
     </main>
@@ -94,17 +96,11 @@
     <aside class="collection-panel" aria-label="Current collection">
       <header class="collection-head">
         <div class="collection-heading">
-          <span class="eyebrow">Collection</span>
           <h2 id="collectionTitle" class="collection-title" spellcheck="false"></h2>
-          <p id="collectionSummary" class="collection-summary"></p>
+          <p id="collectionSummary" class="collection-summary" dir="auto"></p>
         </div>
-        <div class="share-row">
-          <button id="shareBtn" type="button" class="btn ghost small" aria-pressed="false" aria-label="Enable public sharing" disabled>Share</button>
-          <button id="copyShareBtn" type="button" class="btn ghost small" hidden>Copy share URL</button>
-        </div>
-        <div id="shareLinkRow" class="share-link-row" hidden>
-          <a id="shareUrl" target="_blank" rel="noopener" hidden></a>
-        </div>
+        <button id="shareBtn" type="button" class="btn ghost small" aria-expanded="false" aria-controls="shareBox" disabled>Share</button>
+        <div id="shareBox" class="share-box" hidden></div>
       </header>
 
       <div class="collection-scroll">
@@ -120,33 +116,7 @@
     </aside>
   </div>
 
-  <div id="readerBackdrop" class="modal-backdrop reader-modal" hidden>
-    <div class="reader-dialog" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
-      <header class="reader-head">
-        <div class="reader-title-wrap">
-          <h2 id="readerTitle"></h2>
-          <p id="readerAuthor"></p>
-        </div>
-        <button id="readerClose" type="button" class="btn ghost small reader-close" aria-label="Close reader">Close</button>
-      </header>
-      <div class="reader-toolbar">
-        <div class="reader-nav">
-          <button id="readerPrev" type="button" class="btn ghost small" disabled>← Prev</button>
-          <label class="page-jump" for="readerPageInput">
-            <span>Page</span>
-            <input id="readerPageInput" type="number" min="1" step="1" inputmode="numeric" value="1" aria-label="Page number">
-            <span id="readerPageTotal" class="page-total"></span>
-          </label>
-          <button id="readerNext" type="button" class="btn ghost small" disabled>Next →</button>
-        </div>
-        <div class="reader-actions">
-          <span id="readerAddStatus" class="inline-status" role="status"></span>
-          <button id="addExcerptBtn" type="button" class="btn primary small" disabled>Add excerpt to collection</button>
-        </div>
-      </div>
-      <div id="readerContent" class="reader-content" tabindex="0"></div>
-    </div>
-  </div>
+  <div id="readerOverlay" class="reader-overlay" hidden></div>
 
   <div id="settingsModal" class="modal-backdrop" hidden>
     <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
@@ -249,6 +219,7 @@
     </div>
   </div>
 
-  <script src="/static/assistant-v3.js"></script>
+  <script src="/static/ui.js"></script>
+  <script src="/static/assistant.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* Al-Maktaba PWA service worker: caches the app shell, serves static assets
    cache-first, APIs network-first, and falls back to the offline page. */
-const CACHE_NAME = "maktaba-shell-v3";
+const CACHE_NAME = "maktaba-shell-v4";
 const PUBLIC_READ_API = new Set([
   "/api/stats", "/api/languages", "/api/filters", "/api/books", "/api/book",
   "/api/authors", "/api/author", "/api/daily", "/api/podcast/episodes"
@@ -8,9 +8,6 @@ const PUBLIC_READ_API = new Set([
 const OFFLINE_URL = "/offline.html";
 const APP_SHELL = [
   "/",
-  "/index.html",
-  "/static/style.css",
-  "/static/app.js",
   "/static/icon.svg",
   "/manifest.webmanifest",
   OFFLINE_URL

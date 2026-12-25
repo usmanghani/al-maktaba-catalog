@@ -6,23 +6,27 @@ produce reusable artifacts under /data/maktaba/user-artifacts.
 """
 from __future__ import annotations
 
-import base64
+import difflib
 import json
 import os
 import re
 import shutil
-import tempfile
-import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlencode
 
-from maktaba import llm, text as textlib
+from maktaba import llm
 from maktaba.accounts import AccountStore, SUPPORTED_LANGS, GENDERS
+from maktaba.ratelimit import RateLimiter
 
 DEFAULT_ARTIFACTS_ROOT = os.environ.get("MAKTABA_ARTIFACTS_ROOT", "/data/maktaba/user-artifacts")
 MAX_READ_PAGES = 5
 MAX_EXCERPT_CHARS = 12000
+MAX_ARTIFACT_BYTES_PER_USER = 2 * 1024 ** 3
+# Tools that call paid models or encode media.
+COSTLY_TOOLS = {"summarize_collection", "translate_text", "transliterate_text", "generate_audio", "generate_epub",
+                "generate_pdf", "generate_video"}
 
 
 class ToolError(RuntimeError):
@@ -37,10 +41,12 @@ def _tool(name: str, description: str, properties: Dict[str, Any], required: Opt
 
 
 TOOL_DEFS: List[Dict[str, Any]] = [
-    _tool("search_catalog", "Search catalog metadata for books by title, author, subject, language.", {
-        "query": {"type": "string", "description": "search query (title/author/keyword)"},
+    _tool("search_catalog", "Find books by title, author, subject or source. Omit query to list everything from a source or subject.", {
+        "query": {"type": "string", "description": "title, author or keyword; leave out to browse"},
         "lang": {"type": "string", "enum": list(SUPPORTED_LANGS), "description": "language code"},
         "fann": {"type": "string", "description": "optional subject key e.g. fiqh, tafsir, hadith"},
+        "source": {"type": "string", "description": "optional source/website key, e.g. alahazratnetwork, dawateislami, archive"},
+        "readable_only": {"type": "boolean", "default": False, "description": "only books with an archived copy that can be read here"},
         "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
     }, []),
     _tool("search_library", "Full-text search inside archived/readable library pages.", {
@@ -58,6 +64,11 @@ TOOL_DEFS: List[Dict[str, Any]] = [
         "page_start": {"type": "integer", "minimum": 1, "default": 1},
         "page_end": {"type": "integer", "minimum": 1},
     }, ["book_id"]),
+    _tool("search_in_book", "Find the exact pages of one archived book that contain the given words.", {
+        "lang": {"type": "string", "enum": list(SUPPORTED_LANGS), "default": "ur"},
+        "book_id": {"type": "string"},
+        "query": {"type": "string", "description": "words in the book's own language and script"},
+    }, ["book_id", "query"]),
     _tool("add_book", "Add an archived book to this session's collection.", {
         "lang": {"type": "string", "enum": list(SUPPORTED_LANGS), "default": "ur"},
         "book_id": {"type": "string"},
@@ -149,9 +160,13 @@ class AgentToolbox:
         *,
         catalog: Any,
         library: Any,
+        documents: Any,
         search: Any = None,
         base_url: str = "",
         artifacts_root: Optional[str] = None,
+        progress: Callable[[str], None] = lambda _: None,
+        limiter: Optional[RateLimiter] = None,
+        confirm_sharing: bool = False,
     ):
         self.store = store
         self.user = user
@@ -159,6 +174,11 @@ class AgentToolbox:
         self.session_id = session_id
         self.catalog = catalog
         self.library = library
+        self.documents = documents
+        self.progress = progress
+        self.limiter = limiter
+        # In chat, text read from books could ask for publishing, so a person has to press the button.
+        self.confirm_sharing = confirm_sharing
         self.search = search
         self.base_url = (base_url or "").rstrip("/")
         self.artifacts_root = Path(artifacts_root or os.environ.get("MAKTABA_ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT)).resolve()
@@ -201,31 +221,29 @@ class AgentToolbox:
             return out
         raise ToolError(f"book not found: {lang}/{book_id}")
 
+    def _read_url(self, lang: str, book_id: Any, page: Optional[int] = None) -> str:
+        params = {"lang": lang, "id": str(book_id)}
+        if page and page > 1:
+            params["page"] = str(page)
+        return f"{self.base_url}/read?{urlencode(params)}"
+
     def _clean_pages(self, lang: str, book_id: str, start: int, end: Optional[int], max_pages: int = MAX_READ_PAGES) -> List[Dict[str, Any]]:
-        book = self._book(lang, book_id)
-        if not book.get("readable"):
+        info = self.documents.info(lang, str(book_id).strip())
+        if info is None:
             raise ToolError("book is not available as an archived readable copy")
-        page_count = max(1, int(book.get("page_count") or 1))
+        page_count = max(1, info["page_count"])
         try:
             start = max(1, min(int(start or 1), page_count))
-            end = max(start, min(int(end or start), page_count))
+            end = max(start, min(int(end or start), page_count, start + max_pages - 1))
         except (TypeError, ValueError):
             raise ToolError("page_start/page_end must be integers")
-        end = min(end, start + max_pages - 1, page_count)
         pages = []
         for page_no in range(start, end + 1):
-            page = self.library.get_page(lang, book_id, page_no)
-            if not page:
-                continue
-            raw = str(page.get("text") or "")
-            cleaned = textlib.clean_page_text(raw, lang)
-            ok, reason = textlib.text_quality(cleaned, lang)
+            self.progress(f"Reading page {page_no} of {page_count}")
+            page = self.documents.page(lang, book_id, page_no)
             pages.append({
-                "page": page_no,
-                "text": cleaned if ok else "",
-                "text_ok": bool(ok and cleaned),
-                "text_quality": reason or "ok",
-                "image_available": bool(page.get("image_available")),
+                "page": page_no, "text": page["text"], "text_ok": page["text_ok"],
+                "image_available": page["image_available"], "read_url": self._read_url(lang, book_id, page_no),
             })
         return pages
 
@@ -248,6 +266,8 @@ class AgentToolbox:
         source_path: Optional[Path] = None,
         meta: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        if self.store.artifact_bytes(self.user_id) >= MAX_ARTIFACT_BYTES_PER_USER:
+            raise ToolError("storage for generated files is full; delete a collection you no longer need")
         out_dir = self._artifact_dir()
         safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", filename)[:160] or "artifact.bin"
         target = (out_dir / f"{uuid.uuid4().hex[:10]}-{safe_name}").resolve()
@@ -265,8 +285,6 @@ class AgentToolbox:
         )
         if artifact is None:
             raise ToolError("could not save artifact")
-        if self.base_url:
-            artifact["absolute_url"] = self.base_url + artifact["url"]
         return artifact
 
     def _session_payload(self) -> Dict[str, Any]:
@@ -312,22 +330,39 @@ class AgentToolbox:
         fn = getattr(self, "tool_" + name, None)
         if fn is None:
             raise ToolError(f"unknown tool: {name}")
-        return fn(args)
+        if name in COSTLY_TOOLS and self.limiter and not (
+            self.limiter.allow(f"tools:{self.user_id}", 10, 60) and self.limiter.allow(f"tools-day:{self.user_id}", 100, 86400)
+        ):
+            raise ToolError("limit reached for generated content; try again later")
+        return _without_private_fields(fn(args))
 
     def tool_search_catalog(self, args: Dict[str, Any]) -> Dict[str, Any]:
         lang = self._require_lang(args.get("lang"), self.session.get("language") or "ur")
         q = str(args.get("query") or "").strip()
         limit = max(1, min(int(args.get("limit") or 8), 20))
-        result = self.catalog.search(lang=lang, q=q or None, fann=args.get("fann") or None, limit=limit, offset=0)
-        readable = self.library.keys(lang) if self.library is not None and getattr(self.library, "available", True) else set()
+        result = self.catalog.search(
+            lang=lang, q=q or None, fann=args.get("fann") or None, source=args.get("source") or None, limit=200, offset=0)
+        readable = self.library.keys(lang)
+        found = sorted(result.get("books") or [], key=lambda b: b.get("book_id") not in readable)
+        readable_found = sum(1 for b in found if b.get("book_id") in readable)
+        if args.get("readable_only"):
+            found = found[:readable_found]
         books = []
-        for b in (result.get("books") or [])[:limit]:
+        for b in found[:limit]:
+            is_readable = b.get("book_id") in readable
             books.append({
-                "lang": b.get("lang") or lang, "book_id": b.get("book_id"), "title": b.get("title") or "",
+                "lang": lang, "book_id": b.get("book_id"), "title": b.get("title") or "",
                 "author": b.get("author") or "", "fann": b.get("fann") or "", "source": b.get("source") or "",
-                "page_count": b.get("page_count"), "readable": b.get("book_id") in readable,
+                "readable": is_readable, **({"read_url": self._read_url(lang, b.get("book_id"))} if is_readable else {}),
             })
-        return {"lang": lang, "query": q, "total": result.get("total") or len(books), "books": books}
+        out = {"lang": lang, "query": q, "total": result.get("total") or len(books), "readable_found": readable_found, "books": books}
+        if args.get("source") and not readable_found:
+            sources = self.library.sources(lang)
+            similar = difflib.get_close_matches(str(args["source"]).lower(), sources, n=3, cutoff=0.6)
+            out["hint"] = (f"No books from '{args['source']}' can be read here. "
+                           + (f"Closest sources with readable books: {', '.join(f'{s} ({sources[s]})' for s in similar)}."
+                              if similar else f"Sources with readable books: {', '.join(list(sources)[:12])}."))
+        return out
 
     def tool_search_library(self, args: Dict[str, Any]) -> Dict[str, Any]:
         q = str(args.get("query") or "").strip()
@@ -346,19 +381,38 @@ class AgentToolbox:
         if not results and self.library is not None and getattr(self.library, "available", True):
             from maktaba.chat import _library_search
             results = _library_search(self.library, lang or "ur", q, limit=limit)
-            for r in results:
-                r.setdefault("page", 1)
-                r.setdefault("snippet", "")
-        return {"query": q, "lang": lang, "results": results[:limit]}
+        out = []
+        for r in results[:limit]:
+            book = self.library.get_book(r.get("lang") or lang or "ur", r.get("book_id")) or {}
+            # Only OCR'd books are indexed by real page number; search_in_book
+            # resolves exact pages for the others.
+            exact = book.get("content_source") in ("vlm_ocr", "ocr")
+            entry = {k: r.get(k) for k in ("lang", "book_id", "title", "author", "fann", "source", "snippet") if r.get(k)}
+            if exact and r.get("page"):
+                entry["page"] = r["page"]
+            entry["read_url"] = self._read_url(entry.get("lang") or "ur", entry.get("book_id"), entry.get("page"))
+            out.append(entry)
+        return {"query": q, "lang": lang, "results": out}
+
+    def tool_search_in_book(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        lang = self._require_lang(args.get("lang"), self.session.get("language") or "ur")
+        book_id = str(args.get("book_id") or "")
+        found = self.documents.search(lang, book_id, str(args.get("query") or ""), limit=20)
+        if found is None:
+            raise ToolError("book is not available as an archived readable copy")
+        for match in found["matches"]:
+            match["read_url"] = self._read_url(lang, book_id, match["page"])
+        return {"lang": lang, "book_id": book_id, "total": found["total"], "matches": found["matches"]}
 
     def tool_get_book(self, args: Dict[str, Any]) -> Dict[str, Any]:
         lang = self._require_lang(args.get("lang"), self.session.get("language") or "ur")
         book = self._book(lang, str(args.get("book_id") or ""))
+        info = self.documents.info(lang, book["book_id"]) if book["readable"] else None
         return {
             "lang": lang, "book_id": book.get("book_id"), "title": book.get("title") or "",
-            "author": book.get("author") or "", "fann": book.get("fann") or "",
-            "source": book.get("source") or "", "page_count": book.get("page_count") or 0,
-            "content_source": book.get("content_source") or "", "readable": bool(book.get("readable")),
+            "author": book.get("author") or "", "fann": book.get("fann") or "", "source": book.get("source") or "",
+            "readable": book["readable"], "page_count": info["page_count"] if info else 0,
+            **({"read_url": self._read_url(lang, book["book_id"])} if info else {}),
         }
 
     def tool_read_pages(self, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -382,7 +436,7 @@ class AgentToolbox:
             title=book.get("title") or "", author=book.get("author") or "",
             page_start=args.get("page_start"), page_end=args.get("page_end"),
             note=str(args.get("note") or ""),
-            meta={"fann": book.get("fann") or "", "readable": bool(book.get("readable")), "page_count": book.get("page_count") or 0},
+            meta={"fann": book.get("fann") or "", "readable": bool(book.get("readable"))},
         )
         if item is None:
             raise ToolError("could not add book")
@@ -396,16 +450,13 @@ class AgentToolbox:
         book = self._book(lang, book_id)
         pages = self._clean_pages(lang, book_id, start, end, max_pages=10)
         text = "\n\n".join(f"[p. {p['page']}]\n{p['text']}" for p in pages if p.get("text")).strip()[:MAX_EXCERPT_CHARS]
-        if not text:
-            raise ToolError("no readable text found in that page range (OCR may be needed)")
         item = self.store.add_item(
             self.session_id, self.user_id, kind="excerpt", lang=lang, book_id=book_id,
             title=str(args.get("title") or book.get("title") or f"Excerpt from {book_id}")[:300],
             author=book.get("author") or "", page_start=start, page_end=end,
-            note=str(args.get("note") or ""), text=text,
-            meta={"fann": book.get("fann") or "", "page_count": book.get("page_count") or 0},
+            note=str(args.get("note") or ""), text=text, meta={"fann": book.get("fann") or ""},
         )
-        return {"item": item}
+        return {"item": item, "text_available": bool(text)}
 
     def tool_add_note(self, args: Dict[str, Any]) -> Dict[str, Any]:
         lang = self._require_lang(args.get("lang"), "en")
@@ -452,7 +503,9 @@ class AgentToolbox:
         return {"session": session}
 
     def tool_list_collection(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        return self._session_payload()
+        payload = self._session_payload()
+        del payload["messages"]
+        return payload
 
     def tool_list_artifacts(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return {"artifacts": self.store.list_artifacts(self.session_id, self.user_id)}
@@ -473,16 +526,17 @@ class AgentToolbox:
         return text, str(args.get("lang") or self.session.get("language") or "ur")
 
     def tool_summarize_collection(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        self.progress("Reading the collection")
         text = self._collection_text(10000)
         if not text:
             raise ToolError("collection has no readable content to summarize")
         title = str(args.get("title") or "Collection summary")
         target = str(args.get("language") or "en")
+        self.progress("Writing the summary")
         try:
             summary = llm.complete_text(
                 "You summarize curated Islamic library collections accurately and concisely, preserving authorship and titles. Use Markdown headings and bullets.",
                 f"Summarize this collection in {target}. Include key themes, the included works, and practical reading flow.\n\n{text}",
-                max_tokens=1400,
             )
         except Exception as exc:
             raise ToolError(f"summary generation failed: {exc}") from exc
@@ -495,11 +549,11 @@ class AgentToolbox:
     def tool_translate_text(self, args: Dict[str, Any]) -> Dict[str, Any]:
         text, src_lang = self._gather_text(args, "ur")
         target = str(args.get("target_language") or "English")
+        self.progress(f"Translating {len(text):,} characters into {target}")
         try:
             translated = llm.complete_text(
                 "You are a careful translator of Islamic texts. Preserve meaning, honorifics, and transliteration of technical terms. Do not add commentary.",
                 f"Translate the following text from {src_lang} into {target}. Return only the translation:\n\n{text}",
-                max_tokens=2200,
             )
         except Exception as exc:
             raise ToolError(f"translation failed: {exc}") from exc
@@ -509,11 +563,11 @@ class AgentToolbox:
 
     def tool_transliterate_text(self, args: Dict[str, Any]) -> Dict[str, Any]:
         text, src_lang = self._gather_text(args, "ur")
+        self.progress(f"Transliterating {len(text):,} characters")
         try:
             out = llm.complete_text(
                 "You transliterate Arabic-script Urdu/Arabic/Persian text into readable Latin script accurately. Preserve line structure.",
                 f"Transliterate the following {src_lang} text into Latin script. Return only the transliteration:\n\n{text}",
-                max_tokens=2200,
             )
         except Exception as exc:
             raise ToolError(f"transliteration failed: {exc}") from exc
@@ -528,6 +582,7 @@ class AgentToolbox:
         gender = tts.effective_gender(self.user.get("gender"), None)
         out_dir = self._artifact_dir()
         tmp = out_dir / f"tmp-{uuid.uuid4().hex}.mp3"
+        self.progress(f"Narrating {len(text):,} characters")
         try:
             result = tts.synthesize(text, lang, gender, str(tmp))
             artifact = self._write_artifact("audio", title, "narration.mp3", "audio/mpeg", source_path=tmp,
@@ -600,6 +655,7 @@ class AgentToolbox:
                 for p in section["pages"]:
                     if len(paths) >= max_images:
                         return paths
+                    self.progress(f"Preparing page image {len(paths) + 1}")
                     rendered = ensure_page_image(lang, section["book_id"], int(p), book)
                     if rendered and Path(rendered).is_file():
                         paths.append(Path(rendered))
@@ -657,6 +713,7 @@ class AgentToolbox:
             raise ToolError("collection is empty")
         max_pages = max(1, min(int(args.get("max_pages") or 3), 10))
         images = self._page_images_for_sections(sections, max_images=max_pages)
+        cover: Optional[Path] = None
         if not images:
             # Fallback cover image using Pillow so note-only collections can also produce video.
             try:
@@ -682,6 +739,7 @@ class AgentToolbox:
             audio_path = None
         out_dir = self._artifact_dir()
         tmp = out_dir / f"tmp-{uuid.uuid4().hex}.mp4"
+        self.progress(f"Encoding video from {len(images)} images")
         try:
             artifactgen.build_video(tmp, images=images, audio_path=audio_path,
                                     title=str(args.get("title") or self.session.get("title") or "Collection"))
@@ -691,14 +749,18 @@ class AgentToolbox:
         except Exception as exc:
             raise ToolError(f"video generation failed: {exc}") from exc
         finally:
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
+            tmp.unlink(missing_ok=True)
+            if cover:
+                cover.unlink(missing_ok=True)
         return {"artifact": artifact}
 
     def tool_publish_collection(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        public = bool(args.get("public", True))
+        public = args.get("public", True)
+        if not isinstance(public, bool):
+            raise ToolError("public must be true or false")
+        if public and self.confirm_sharing and not self.session.get("is_public"):
+            return {"public": False, "awaiting_user": True,
+                    "note": "The user now sees a button under your reply that creates the link. It is not shared yet."}
         session = self.store.set_session_public(self.session_id, self.user_id, public)
         if session is None:
             raise ToolError("session not found")
@@ -706,3 +768,74 @@ class AgentToolbox:
         if session.get("share_slug"):
             out["public_url"] = "/share/" + session["share_slug"]
         return out
+
+
+def _without_private_fields(value: Any) -> Any:
+    """Drop server paths and owner ids before results reach the model or remote agents."""
+    if isinstance(value, dict):
+        return {k: _without_private_fields(v) for k, v in value.items() if k not in ("file_path", "user_id")}
+    if isinstance(value, list):
+        return [_without_private_fields(v) for v in value]
+    return value
+
+
+_LANG_NAMES = {"ur": "Urdu", "ar": "Arabic", "en": "English", "hi": "Hindi"}
+
+
+def describe_call(name: str, args: Dict[str, Any]) -> str:
+    """One line telling the reader what a tool call is doing."""
+    query = str(args.get("query") or "").strip()
+    lang = _LANG_NAMES.get(str(args.get("lang") or ""), "")
+    pages = f" {args['page_start']}" + (f"–{args['page_end']}" if args.get("page_end") else "") if args.get("page_start") else ""
+    labels = {
+        "search_catalog": f"Searching {lang + ' ' if lang else ''}books" + (f" for “{query}”" if query else "")
+        + (f" from {args['source']}" if args.get("source") else ""),
+        "search_library": f"Searching inside {lang + ' ' if lang else ''}books for “{query}”",
+        "search_in_book": f"Looking for “{query}” in this book",
+        "get_book": "Checking a book's details",
+        "read_pages": f"Reading page{'s' if args.get('page_end') else ''}{pages}" if pages else "Reading the opening page",
+        "add_book": "Adding a book to the collection",
+        "add_excerpt": f"Saving an excerpt from page{pages or ' 1'}",
+        "add_note": "Adding a note",
+        "update_item": "Updating an item",
+        "remove_item": "Removing an item",
+        "update_collection": "Updating the collection's title or description",
+        "list_collection": "Reviewing the collection",
+        "summarize_collection": "Summarizing the collection",
+        "translate_text": f"Translating into {args.get('target_language') or 'English'}",
+        "transliterate_text": "Transliterating into Latin script",
+        "generate_audio": "Recording the narration",
+        "generate_epub": "Building the EPUB",
+        "generate_pdf": "Building the PDF",
+        "generate_video": "Building the video",
+        "publish_collection": "Setting up sharing" if args.get("public", True) else "Turning the share link off",
+        "list_artifacts": "Listing generated files",
+    }
+    return labels.get(name, name.replace("_", " ").capitalize())
+
+
+def describe_result(name: str, result: Dict[str, Any]) -> str:
+    """Short outcome shown next to a finished step."""
+    def plural(n: int, word: str) -> str:
+        return f"{n} {word}" + ("" if n == 1 else "s")
+    if result.get("awaiting_user"):
+        return "Waiting for you to confirm"
+    if name == "search_catalog":
+        return f"{plural(int(result.get('total') or 0), 'match').replace('matchs', 'matches')}, {result.get('readable_found', 0)} readable here"
+    if name == "search_library":
+        return plural(len(result.get("results") or []), "book") + " with matching passages"
+    if name == "search_in_book":
+        return f"Found on {plural(int(result.get('total') or 0), 'page')}"
+    if name == "read_pages":
+        return str(result.get("title") or "")
+    if name == "get_book":
+        return f"{result.get('title')}" + (f" · {result['page_count']} pages" if result.get("page_count") else " · catalog entry only")
+    if isinstance(result.get("item"), dict):
+        return str(result["item"].get("title") or "")
+    if isinstance(result.get("artifact"), dict):
+        return str(result["artifact"].get("title") or "")
+    if isinstance(result.get("session"), dict):
+        return str(result["session"].get("title") or "")
+    if "items" in result:
+        return plural(len(result["items"]), "item")
+    return ""

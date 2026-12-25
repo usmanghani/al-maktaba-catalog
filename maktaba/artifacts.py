@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -14,6 +15,9 @@ FONT_DIR = Path(__file__).resolve().parent.parent / "app" / "static" / "fonts"
 PAGE_W, PAGE_H = 595.27, 841.89  # A4 in points
 MARGIN = 50
 VIDEO_W, VIDEO_H = 1280, 720
+
+
+_ENCODERS = threading.BoundedSemaphore(2)
 
 
 def _tmp_path(target: Path, suffix: str) -> str:
@@ -241,6 +245,7 @@ def _audio_duration(audio: Path, ffmpeg: str) -> float | None:
         [ffmpeg, "-hide_banner", "-i", str(audio)],
         capture_output=True,
         text=True,
+        timeout=30,
     )
     match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", proc.stderr)
     if not match:
@@ -330,7 +335,8 @@ def build_video(
         tmp,
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        with _ENCODERS:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if proc.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
             detail = (proc.stderr or "").strip()[:800] or "ffmpeg produced no output"
             raise ValueError(f"ffmpeg failed: {detail}")

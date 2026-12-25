@@ -7,6 +7,7 @@ variables loaded by the service's EnvironmentFile (never committed).
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from typing import Any, Dict, Optional, Tuple
 
@@ -61,7 +62,7 @@ def _client_config() -> Dict[str, Any]:
     }
 
 
-def start_login(base_url: str = "", next_path: str = "/") -> Dict[str, str]:
+def start_login(base_url: str = "") -> Dict[str, str]:
     """Return authorization URL plus state/nonce/PKCE verifier to persist server-side."""
     if not google_configured():
         raise AuthError("Google login is not configured (MAKTABA_GOOGLE_CLIENT_ID / MAKTABA_GOOGLE_CLIENT_SECRET missing)")
@@ -72,8 +73,6 @@ def start_login(base_url: str = "", next_path: str = "/") -> Dict[str, str]:
     redirect = redirect_uri(base_url)
     flow = Flow.from_client_config(_client_config(), SCOPES, redirect_uri=redirect, autogenerate_code_verifier=True)
     auth_url, returned_state = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
         prompt="select_account",
         state=state,
         nonce=nonce,
@@ -142,8 +141,9 @@ def finish_login(code: str, code_verifier: str, redirect: str, expected_nonce: s
 
 
 def sanitize_next(next_path: Optional[str]) -> str:
-    value = (next_path or "/").strip()
-    if not value.startswith("/") or value.startswith("//") or "\\" in value or "\r" in value or "\n" in value:
+    value = next_path or "/"
+    # Browsers drop tabs and newlines inside URLs, so "/\t/evil.example" would leave the site.
+    if not re.fullmatch(r"/(?!/)[!-\[\]-~]*", value):
         return "/"
     return value
 

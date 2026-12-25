@@ -163,15 +163,14 @@ class FrontendAssetsTest(unittest.TestCase):
         self.assertIn('request.mode === "navigate"', sw)
         self.assertIn("/api/", sw)
         self.assertIn("offline.html", sw)
-        self.assertIn("/static/app.js", sw)
-        self.assertIn("/static/style.css", sw)
         self.assertIn("/manifest.webmanifest", sw)
         self.assertNotRegex(sw, r'https?://')
 
     def test_offline_page_is_self_contained(self):
         html = read_text("offline.html")
         self.assertIn("You're offline", html)
-        self.assertIn("window.location.reload()", html)
+        # The content security policy blocks inline handlers.
+        self.assertNotRegex(html, r"\son\w+=")
         self.assertIn('href="/"', html)
         self.assertIn('name="viewport"', html)
         self.assertNotRegex(html, r'<script[^>]+src=["\']https?://')

@@ -293,6 +293,9 @@ def _search_fallback(library: Any, q: str, lang: Optional[str], limit: int) -> L
     return matches
 
 
+MAX_EXPORT_PAGES = 1000
+
+
 def _export_notebook(
     library: Any,
     lang: Optional[str] = None,
@@ -343,7 +346,7 @@ def _export_notebook(
         bid = book.get("book_id")
         page_count = int(book.get("page_count") or 0)
         pages: List[Dict[str, Any]] = []
-        for page_no in range(1, page_count + 1):
+        for page_no in range(1, min(page_count, MAX_EXPORT_PAGES - page_total) + 1):
             try:
                 page_data = library.get_page(code, bid, page_no)
             except ValueError:

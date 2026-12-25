@@ -81,6 +81,12 @@ class Library:
         with self._connect() as con:
             return {row[0] for row in con.execute("SELECT book_id FROM library WHERE lang = ?", (lang,))}
 
+    def sources(self, lang: str) -> Dict[str, int]:
+        """Readable book count per source, largest first."""
+        with self._connect() as con:
+            return dict(con.execute(
+                "SELECT source, COUNT(*) FROM library WHERE lang=? AND source<>'' GROUP BY source ORDER BY 2 DESC", (lang,)).fetchall())
+
     def list_books(self, lang: Optional[str] = None, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
         if not self.available:
             return []

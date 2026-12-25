@@ -1,25 +1,32 @@
 """HTTP handlers for the chat-first assistant: auth, sessions, collections, artifacts, public sharing."""
 from __future__ import annotations
 
-import html
+import hmac
 import json
 import os
+import queue
 import re
-import secrets
-import time
+import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, quote, urlsplit
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote, urlencode, urlsplit
 
-from maktaba import auth as google_auth
-from maktaba.accounts import SUPPORTED_LANGS, GENDERS
-from maktaba.agent_tools import AgentToolbox, ToolError, TOOL_DEFS
+from maktaba import auth as google_auth, page_render, share_page
+from maktaba.accounts import SUPPORTED_LANGS
+from maktaba.agent import QuotaError, SessionBusyError
+from maktaba.agent_tools import ToolError, TOOL_DEFS
+from maktaba.documents import TranscriptionUnavailable
 
 SESSION_COOKIE = "maktaba_session"
+OAUTH_COOKIE = "maktaba_oauth"
+ITEM_FIELDS = ("id", "kind", "lang", "book_id", "title", "author", "page_start", "page_end", "note", "text", "created_at")
+ARTIFACT_FIELDS = ("id", "kind", "title", "mime", "filename", "size", "created_at")
+NEW_ITEM_FIELDS = ("kind", "lang", "book_id", "title", "author", "page_start", "page_end", "note", "text")
+PING_SECONDS = 10
 
 
-def _safe_filename(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", value or "download").strip("-") or "download"
+def _daily_limit(name: str, default: int) -> int:
+    return int(os.environ.get(name) or default)
 
 
 class UserMCPExecutor:
@@ -77,23 +84,21 @@ class UserMCPExecutor:
             return {"session": session}
         session_id = args.pop("session_id", None)
         sid = self._resolve_session(session_id)
-        toolbox = AgentToolbox(
-            self.store, self.user, sid, catalog=self.assistant.catalog, library=self.assistant.library,
-            search=self.assistant.search, base_url=self.base_url, artifacts_root=self.assistant.artifacts_root,
-        )
-        return toolbox.call_tool(name, args)
+        return self.assistant.toolbox(self.user, sid, base_url=self.base_url).call_tool(name, args)
 
 
 class UserA2AService:
     """A2A service adapter over the chat assistant, scoped to one bearer user."""
 
-    def __init__(self, assistant: Any, store: Any, user: Dict[str, Any]):
+    def __init__(self, assistant: Any, store: Any, user: Dict[str, Any], base_url: str):
         self.assistant = assistant
+        self.base_url = base_url
         self.store = store
         self.user = user
         self.user_id = int(user["id"])
 
     def handle_message(self, text: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        self.assistant.check_quota(self.user_id)
         sid = None
         for key in ("sessionId", "session_id", "contextId", "context_id"):
             candidate = context.get(key)
@@ -106,37 +111,67 @@ class UserA2AService:
                 sid = str(sessions[0]["id"])
             else:
                 sid = str(self.store.create_session(self.user_id, "A2A collection", self.user.get("language") or "ur", self.user.get("gender"))["id"])
-        result = self.assistant.handle_message(self.user, sid, text, language=self.user.get("language"))
-        session = result.get("session") or {}
+        result = self.assistant.handle_message(self.user, sid, text)
+        artifacts = [{**{k: a.get(k) for k in ARTIFACT_FIELDS}, "url": self.base_url + a["url"]}
+                     for a in self.store.list_artifacts(sid, self.user_id)]
         return {
-            "reply": result.get("reply") or "",
+            # Remote agents need absolute links.
+            "reply": result["reply"].replace("](/", f"]({self.base_url}/"),
             "session_id": sid,
-            "artifacts": session.get("artifacts") or [],
-            "tool_events": result.get("tool_events") or [],
+            "artifacts": artifacts,
+            "tool_events": [{k: e[k] for k in ("tool", "label", "ok", "detail")} for e in result["tool_events"] if e["type"] == "tool"],
         }
 
 
 class AssistantWebAPI:
     def __init__(self, handler: Any):
         self.h = handler
-        self.store = handler.store  # type: ignore[attr-defined]
-        self.assistant = handler.assistant  # type: ignore[attr-defined]
+        self.store = handler.store
+        self.assistant = handler.assistant
+        self.documents = handler.documents
 
-    # ---- helpers ---------------------------------------------------------
+    # ---- views -----------------------------------------------------------
     def _session_view(self, session: Dict[str, Any], include_messages: bool = True) -> Dict[str, Any]:
-        if session is None:
-            return {}
-        out = dict(session)
-        out["is_public"] = bool(out.get("is_public"))
-        if out.get("share_slug"):
-            out["public_url"] = "/share/" + str(out["share_slug"])
-        else:
-            out["public_url"] = ""
+        out = {k: v for k, v in session.items() if k not in ("user_id", "deleted_at")}
+        out["public_url"] = f"/share/{session['share_slug']}" if session.get("is_public") else ""
+        out["running"] = self.assistant.is_running(session["id"])
+        user_id = int(session["user_id"])
         if include_messages:
-            out["messages"] = self.store.list_messages(out["id"], int(out["user_id"]))
-            out["items"] = self.store.list_items(out["id"], int(out["user_id"]))
-            out["artifacts"] = self.store.list_artifacts(out["id"], int(out["user_id"]))
+            out["messages"] = [{k: m[k] for k in ("id", "role", "content", "tool_events", "created_at")}
+                               for m in self.store.list_messages(session["id"], user_id)]
+        out["items"] = [self._item_view(i) for i in self.store.list_items(session["id"], user_id)]
+        out["artifacts"] = [self._artifact_view(a, "/api/artifacts") for a in self.store.list_artifacts(session["id"], user_id)]
         return out
+
+    @staticmethod
+    def _artifact_view(artifact: Dict[str, Any], prefix: str) -> Dict[str, Any]:
+        return {**{k: artifact.get(k) for k in ARTIFACT_FIELDS}, "url": f"{prefix}/{artifact['id']}/content"}
+
+    def _item_view(self, item: Dict[str, Any], slug: str = "") -> Dict[str, Any]:
+        """Item plus where to read it; ``slug`` selects links that work without signing in."""
+        view = {k: item.get(k) for k in ITEM_FIELDS}
+        view.update(readable=False, read_url="", cover_url="", source_url="")
+        lang, book_id = item["lang"], item.get("book_id")
+        if not book_id:
+            return view
+        book = self.h.library.get_book(lang, book_id)
+        source = (book or {}).get("source_page")
+        if book:
+            page = int(item.get("page_start") or 1)
+            params = {"lang": lang, "id": book_id, "page": page}
+            view["readable"] = True
+            if slug:
+                view["read_url"] = f"/share/{slug}/read/{item['id']}"
+                view["cover_url"] = f"/api/public/sessions/{slug}/items/{item['id']}/image?page={page}&thumb=1"
+            else:
+                view["read_url"] = "/read?" + urlencode(params)
+                view["cover_url"] = "/api/page-image?" + urlencode({**params, "thumb": 1})
+        if not source:
+            entry = self.h.catalog.get_book(lang, book_id) or {}
+            source = entry.get("page") or entry.get("url")
+        if source and urlsplit(str(source)).scheme in ("http", "https"):
+            view["source_url"] = str(source)
+        return view
 
     def _user_safe(self, user: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         if not user:
@@ -145,18 +180,19 @@ class AssistantWebAPI:
 
     def _set_session_cookie(self, raw: str) -> str:
         proto = (self.h.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip().lower()
-        secure = proto == "https" or "trycloudflare.com" in (self.h.headers.get("Host") or "").lower() or (self.h.headers.get("Host") or "").lower().endswith(".maktaba.stream")
         parts = [f"{SESSION_COOKIE}={raw}", "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=2592000"]
-        if secure:
+        if proto == "https":
             parts.append("Secure")
         return "; ".join(parts)
 
     def _clear_session_cookie(self) -> str:
         return f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
 
-    def _redirect(self, location: str) -> None:
+    def _redirect(self, location: str, cookies: Tuple[str, ...] = ()) -> None:
         self.h.send_response(302)
         self.h.send_header("Location", location)
+        for cookie in cookies:
+            self.h.send_header("Set-Cookie", cookie)
         self.h.send_header("Cache-Control", "no-store")
         self.h.send_header("Content-Length", "0")
         self.h.end_headers()
@@ -168,63 +204,62 @@ class AssistantWebAPI:
             return None
         return user
 
-    def _rate_limit_ok(self, key: str, limit: int, window: float) -> bool:
-        now = time.time()
-        lock = getattr(self.h.server, "rate_lock", None)
-        store = getattr(self.h.server, "rate_limits", None)
-        if lock is None or store is None:
-            return True
-        with lock:
-            bucket = store.setdefault(key, [])
-            bucket[:] = [t for t in bucket if now - t < window]
-            if len(bucket) >= limit:
-                return False
-            bucket.append(now)
+    def _require_account_owner(self) -> Optional[Dict[str, Any]]:
+        """Signed-in person, not an API token: a leaked token must not mint or revoke tokens."""
+        if self.h._bearer_token():
+            self.h._error(403, "sign in with a browser to manage API tokens")
+            return None
+        return self._require_user()
+
+    def _limited(self, key: str, limit: int, window: float, message: str) -> bool:
+        if self.h.server.limiter.allow(key, limit, window):
+            return False
+        self.h._error(429, message)
         return True
 
     # ---- login/auth endpoints -------------------------------------------
     def handle_google_login(self, query: Dict[str, list]) -> bool:
-        if not google_auth.google_configured():
-            self._redirect("/?auth_error=google_not_configured")
-            return True
         next_path = google_auth.sanitize_next((query.get("next") or ["/"])[0])
-        try:
-            info = google_auth.start_login(self.h._base_url(), next_path)
-        except Exception as exc:
-            self._redirect("/?auth_error=" + quote(str(exc)[:120]))
+        if not google_auth.google_configured():
+            self._redirect("/?auth_error=not_configured")
             return True
-        self.store.create_oauth_state(
-            info["state"], info["nonce"], info["code_verifier"], info["redirect_uri"], next_path,
-        )
-        self._redirect(info["url"])
+        # Google returns to the public address; start there so the browser that
+        # begins the login holds the cookie that must finish it.
+        public = google_auth.public_base_url(self.h._base_url())
+        if urlsplit(public).netloc.lower() != (self.h.headers.get("Host") or "").lower():
+            self._redirect(f"{public}/auth/google/login?" + urlencode({"next": next_path}))
+            return True
+        if self._limited(f"oauth:{self.h.client_key()}", 30, 300, "too many login attempts; try again later"):
+            return True
+        info = google_auth.start_login(self.h._base_url())
+        self.store.create_oauth_state(info["state"], info["nonce"], info["code_verifier"], info["redirect_uri"], next_path)
+        secure = "; Secure" if public.startswith("https:") else ""
+        self._redirect(info["url"], (f"{OAUTH_COOKIE}={info['state']}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=900{secure}",))
         return True
 
     def handle_google_callback(self, query: Dict[str, list]) -> bool:
+        clear = f"{OAUTH_COOKIE}=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0"
         if query.get("error"):
-            self._redirect("/?auth_error=" + quote((query.get("error") or ["google_denied"])[0][:100]))
+            self._redirect("/?auth_error=denied", (clear,))
             return True
         state = (query.get("state") or [""])[0]
-        code = (query.get("code") or [""])[0]
-        record = self.store.consume_oauth_state(state)
+        # The state must belong to this browser, or a stranger's login could be planted here.
+        bound = hmac.compare_digest(state.encode(), self.h._cookies().get(OAUTH_COOKIE, "").encode())
+        record = self.store.consume_oauth_state(state) if state and bound else None
         if record is None:
-            self._redirect("/?auth_error=invalid_state")
+            self._redirect("/?auth_error=expired", (clear,))
             return True
         try:
-            profile = google_auth.finish_login(code, record["code_verifier"], record["redirect_uri"], record["nonce"])
-            user = self.store.upsert_google_user(
-                profile["google_sub"], profile["email"], profile["name"], profile["picture"], profile["locale"],
-            )
-            raw_token = self.store.ensure_default_api_token(int(user["id"]))
-            raw_session = self.store.create_auth_session(int(user["id"]), bootstrap_token=raw_token)
-        except Exception as exc:
-            self._redirect("/?auth_error=" + quote((str(exc) or "login_failed")[:120]))
+            profile = google_auth.finish_login(
+                (query.get("code") or [""])[0], record["code_verifier"], record["redirect_uri"], record["nonce"])
+        except google_auth.AuthError as exc:
+            print(f"[auth] Google login failed: {exc}", flush=True)
+            self._redirect("/?auth_error=failed", (clear,))
             return True
-        self.h.send_response(302)
-        self.h.send_header("Location", google_auth.sanitize_next(record.get("next_path")))
-        self.h.send_header("Set-Cookie", self._set_session_cookie(raw_session))
-        self.h.send_header("Cache-Control", "no-store")
-        self.h.send_header("Content-Length", "0")
-        self.h.end_headers()
+        user = self.store.upsert_google_user(
+            profile["google_sub"], profile["email"], profile["name"], profile["picture"], profile["locale"])
+        raw_session = self.store.create_auth_session(int(user["id"]))
+        self._redirect(google_auth.sanitize_next(record.get("next_path")), (self._set_session_cookie(raw_session), clear))
         return True
 
     # ---- GET -------------------------------------------------------------
@@ -238,7 +273,7 @@ class AssistantWebAPI:
         if path == "/api/me":
             return self._handle_get_me()
         if path == "/api/tokens":
-            user = self._require_user()
+            user = self._require_account_owner()
             if not user:
                 return True
             self.h._json({"tokens": self.store.list_api_tokens(int(user["id"]))})
@@ -262,39 +297,38 @@ class AssistantWebAPI:
             return True
         m = re.fullmatch(r"/api/artifacts/([^/]+)/content", path)
         if m:
-            return self._handle_artifact_content(m.group(1), public=False)
-        if path == "/api/public/sessions" or path.startswith("/api/public/sessions/"):
-            return self._handle_public_session(path)
-        m = re.fullmatch(r"/api/public/artifacts/([^/]+)/content", path)
+            return self._handle_artifact_content(m.group(1))
+        m = re.fullmatch(r"/api/public/sessions/([\w-]+)/items/(\d+)/(info|page|image|search)", path)
         if m:
-            return self._handle_artifact_content(m.group(1), public=True)
-        if path.startswith("/share/"):
-            return self._handle_share_page(path)
+            return self._handle_public_reader(m.group(1), int(m.group(2)), m.group(3), query)
+        m = re.fullmatch(r"/api/public/sessions/([\w-]+)", path)
+        if m:
+            if self._public_limited("collection"):
+                return True
+            session = self._public_session(m.group(1))
+            if session:
+                self.h._json({"session": session})
+            return True
+        m = re.fullmatch(r"/api/public/sessions/([\w-]+)/artifacts/([^/]+)/content", path)
+        if m:
+            return self._handle_artifact_content(m.group(2), m.group(1))
+        m = re.fullmatch(r"/share/([\w-]+)(?:/read/(\d+))?/?", path)
+        if m:
+            return self._handle_share_page(m.group(1), m.group(2))
+        if path in _READER_ROUTES:
+            return self._handle_reader(_READER_ROUTES[path], query)
         if path == "/.well-known/agent-card.json":
             return self._handle_agent_card()
         return False
 
     def _handle_auth_me(self) -> bool:
-        cookie = self.h._cookies().get(SESSION_COOKIE, "")
-        bearer = self.h._bearer_token()
-        user = None
-        token_once = None
-        if cookie:
-            user = self.store.get_user_by_auth_session(cookie, include_bootstrap=True)
-            if user and user.get("_bootstrap_token"):
-                token_once = user.pop("_bootstrap_token")
-                self.store.clear_bootstrap_token(user.get("_session_hash") or "")
-        elif bearer:
-            user = self.store.get_user_by_api_token(bearer)
-        if user is None and self.h._basic_authorized():
-            user = self.h._ensure_local_admin_user()
+        user = self.h._current_user()
         self.h._json({
             "authenticated": bool(user),
             "google_configured": google_auth.google_configured(),
             "dev_login": google_auth.dev_login_enabled(),
             "admin_login": bool(os.environ.get("MAKTABA_AUTH_PASSWORD")),
             "user": self._user_safe(user),
-            "api_token_once": token_once,
         })
         return True
 
@@ -321,14 +355,16 @@ class AssistantWebAPI:
             return self._handle_a2a_post()
         if path == "/mcp" and self.h._bearer_token():
             return self._handle_mcp_post_user()
-        if path == "/api/me":
-            return self._handle_update_me()
+        if path == "/api/reader/transcribe":
+            return self._handle_transcribe()
+        m = re.fullmatch(r"/api/shared/([\w-]+)/copy", path)
+        if m:
+            return self._handle_copy_shared(m.group(1))
         if path == "/api/tokens":
-            user = self._require_user()
+            user = self._require_account_owner()
             if not user:
                 return True
-            if not self._rate_limit_ok(f"token:create:{int(user['id'])}", 10, 60):
-                self.h._error(429, "token rate limit exceeded")
+            if self._limited(f"token:{user['id']}", 10, 60, "too many tokens created; wait a minute"):
                 return True
             body = self.h._read_json(32 * 1024) or {}
             if not isinstance(body, dict):
@@ -364,11 +400,16 @@ class AssistantWebAPI:
                 raise ValueError("message is required")
             if len(message) > 4000:
                 raise ValueError("message must be at most 4000 characters")
-            if not self._rate_limit_ok(f"chat:{int(user['id'])}", 20, 60):
-                self.h._error(429, "chat rate limit exceeded; try again shortly")
+            return self._handle_message(user, m.group(1), message)
+        m = re.fullmatch(r"/api/sessions/([^/]+)/cancel", path)
+        if m:
+            user = self._require_user()
+            if not user:
                 return True
-            result = self.assistant.handle_message(user, m.group(1), message, language=body.get("language"))
-            self.h._json(result)
+            if self.store.get_session(m.group(1), int(user["id"])) is None:
+                self.h._error(404, "session not found")
+                return True
+            self.h._json({"cancelled": self.assistant.cancel(m.group(1))})
             return True
         m = re.fullmatch(r"/api/sessions/([^/]+)/items", path)
         if m:
@@ -378,27 +419,178 @@ class AssistantWebAPI:
             body = self.h._read_json(256 * 1024)
             if not isinstance(body, dict):
                 raise ValueError("JSON object required")
-            item = self.store.add_item(m.group(1), int(user["id"]), **body)
+            item = self.store.add_item(m.group(1), int(user["id"]), **{k: body[k] for k in NEW_ITEM_FIELDS if k in body})
             if item is None:
                 self.h._error(404, "session not found")
                 return True
             session = self.store.get_session(m.group(1), int(user["id"]))
             self.h._json({"item": item, "session": self._session_view(session) if session else {}})
             return True
-        m = re.fullmatch(r"/api/sessions/([^/]+)/share", path)
-        if m:
-            user = self._require_user()
-            if not user:
-                return True
-            body = self.h._read_json(32 * 1024) or {}
-            public = bool(body.get("public", True)) if isinstance(body, dict) else True
-            session = self.store.set_session_public(m.group(1), int(user["id"]), public)
-            if session is None:
-                self.h._error(404, "session not found")
-                return True
-            self.h._json({"session": self._session_view(session)})
-            return True
         return False
+
+    # ---- chat ------------------------------------------------------------
+    def _handle_message(self, user: Dict[str, Any], session_id: str, message: str) -> bool:
+        user_id = int(user["id"])
+        if self.store.get_session(session_id, user_id) is None:
+            self.h._error(404, "session not found")
+            return True
+        if self.assistant.is_running(session_id):
+            self.h._error(409, "The assistant is still working on your previous message.")
+            return True
+        try:
+            self.assistant.check_quota(user_id)
+        except QuotaError as exc:
+            self.h._error(429, str(exc))
+            return True
+        if "text/event-stream" in (self.h.headers.get("Accept") or ""):
+            self._stream_message(user, session_id, message)
+            return True
+        try:
+            result = self.assistant.handle_message(user, session_id, message)
+        except SessionBusyError as exc:
+            self.h._error(409, str(exc))
+            return True
+        self.h._json({**result, "session": self._session_view(self.store.get_session(session_id, user_id))})
+        return True
+
+    def _stream_message(self, user: Dict[str, Any], session_id: str, message: str) -> None:
+        """Relay agent events as server-sent events.
+
+        The agent runs in its own thread: if the reader's connection drops, the
+        turn still finishes and is saved.
+        """
+        user_id = int(user["id"])
+        events: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
+
+        def work() -> None:
+            try:
+                self.assistant.handle_message(user, session_id, message, emit=events.put)
+                events.put({"type": "done"})
+            except (SessionBusyError, ValueError) as exc:
+                events.put({"type": "error", "message": str(exc)})
+            except Exception as exc:
+                print(f"[agent] turn failed for {session_id}: {type(exc).__name__}: {exc}", flush=True)
+                events.put({"type": "error", "message": "Something went wrong on our side. Please try again."})
+            finally:
+                events.put(None)
+
+        threading.Thread(target=work, daemon=True, name=f"agent-{session_id[-6:]}").start()
+        self.h.start_event_stream()
+        while True:
+            try:
+                event = events.get(timeout=PING_SECONDS)
+            except queue.Empty:
+                self.h.wfile.write(b": ping\n\n")
+                self.h.wfile.flush()
+                continue
+            if event is None:
+                return
+            if event["type"] in ("collection", "done"):
+                session = self.store.get_session(session_id, user_id)
+                if session is None:  # Deleted from another tab while the agent was working.
+                    return
+                event = {**event, "session": self._session_view(session)}
+            self.h.wfile.write(f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode("utf-8"))
+            self.h.wfile.flush()
+
+    # ---- reader ----------------------------------------------------------
+    def _handle_reader(self, action: str, query: Dict[str, list]) -> bool:
+        lang = self.h._param(query, "lang", "ur") or "ur"
+        book_id = self.h._param(query, "id")
+        if not book_id:
+            raise ValueError("missing required parameter: id")
+        return self._read(action, lang, book_id, query, 1, None)
+
+    def _handle_public_reader(self, slug: str, item_id: int, action: str, query: Dict[str, list]) -> bool:
+        """Read a shared item without signing in, limited to the pages that were shared."""
+        if self._public_limited(action):
+            return True
+        session = self.store.get_public_session(slug)
+        item = self.store.get_item(session["id"], int(session["user_id"]), item_id) if session else None
+        if item is None or not item.get("book_id"):
+            self.h._error(404, "This shared item is no longer available.")
+            return True
+        first = int(item.get("page_start") or 1)
+        last = int(item.get("page_end") or first) if item.get("page_start") else None
+        return self._read(action, item["lang"], item["book_id"], query, first, last)
+
+    def _public_limited(self, action: str) -> bool:
+        limit = {"image": 300, "search": 20, "collection": 60}.get(action, 120)
+        return self._limited(f"public-{action}:{self.h.client_key()}", limit, 60, "Too many requests. Wait a moment and try again.")
+
+    def _read(self, action: str, lang: str, book_id: str, query: Dict[str, list], first: int, last: Optional[int]) -> bool:
+        if action == "search":
+            result = self.documents.search(lang, book_id, (self.h._param(query, "q") or "")[:200], first=first, last=last)
+        elif action == "info":
+            result = self.documents.info(lang, book_id)
+            if result:
+                result["first_page"] = min(first, max(1, result["page_count"]))
+                result["last_page"] = min(last or result["page_count"], result["page_count"])
+        else:
+            try:
+                page = int(self.h._param(query, "page") or first)
+            except ValueError:
+                raise ValueError("page must be an integer")
+            if page < first or (last is not None and page > last):
+                self.h._error(403, "This page is outside the shared passage.")
+                return True
+            if action == "image":
+                return self._send_page_image(lang, book_id, page, bool(self.h._param(query, "thumb")))
+            result = self.documents.page(lang, book_id, page)
+        if result is None:
+            self.h._error(404, "book is not available for online reading")
+            return True
+        self.h._json(result)
+        return True
+
+    def _send_page_image(self, lang: str, book_id: str, page: int, thumb: bool) -> bool:
+        book = self.h.library.get_book(lang, book_id)
+        if book is None or page < 1:
+            self.h._error(404, "book is not available for online reading")
+            return True
+        render = page_render.ensure_thumbnail if thumb else page_render.ensure_page_image
+        image = render(lang, book_id, page, book)
+        if image is None:
+            self.h._error(404, "page image not available for this book")
+            return True
+        self.h._send(200, image.read_bytes(), "image/jpeg", extra={"Cache-Control": "private, max-age=86400"})
+        return True
+
+    def _handle_transcribe(self) -> bool:
+        user = self._require_user()
+        if not user:
+            return True
+        if self._limited(f"transcribe:{user['id']}", 30, 3600, "You've transcribed many pages this hour. Try again later."):
+            return True
+        body = self.h._read_json(8 * 1024)
+        if not isinstance(body, dict):
+            raise ValueError("JSON object required")
+        try:
+            result = self.documents.transcribe(
+                str(body.get("lang") or ""), str(body.get("id") or ""), int(body.get("page") or 0),
+                int(user["id"]), _daily_limit("MAKTABA_TRANSCRIBE_DAILY_LIMIT", 500))
+        except TranscriptionUnavailable as exc:
+            self.h._error(503, str(exc))
+            return True
+        if result is None:
+            self.h._error(404, "book is not available for online reading")
+            return True
+        self.h._json(result)
+        return True
+
+    def _handle_copy_shared(self, slug: str) -> bool:
+        user = self._require_user()
+        if not user:
+            return True
+        if self._limited(f"copy:{user['id']}", 20, 3600, "Too many copies in an hour. Try again later."):
+            return True
+        session = self.store.get_public_session(slug)
+        if session is None:
+            self.h._error(404, "This collection is no longer shared.")
+            return True
+        copy = self.store.copy_session(session["id"], int(user["id"]))
+        self.h._json({"session": self._session_view(copy)}, status=201)
+        return True
 
     def _bearer_user(self) -> Optional[Dict[str, Any]]:
         token = self.h._bearer_token()
@@ -438,7 +630,7 @@ class AssistantWebAPI:
             self.h._json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}, status=400)
             return True
         from maktaba.protocols import handle_a2a
-        service = UserA2AService(self.assistant, self.store, user)
+        service = UserA2AService(self.assistant, self.store, user, self.h._base_url())
         result = handle_a2a(payload, service=service, task_store=self.store, user=user, base_url=self.h._base_url(), a2a_version=header_version)
         if result is None:
             self.h._send(202, b"", "application/json; charset=utf-8", extra={"A2A-Version": "1.0"})
@@ -447,10 +639,11 @@ class AssistantWebAPI:
         return True
 
     def _handle_basic_login(self) -> bool:
-        import hmac as _hmac
-        client = self.h.client_address[0] if getattr(self.h, "client_address", None) else "unknown"
-        if not self._rate_limit_ok(f"basic-login:{client}", 10, 300):
+        limiter = self.h.server.limiter
+        if limiter.blocked("admin-login-failures", 200, 3600):
             self.h._error(429, "too many login attempts; try again later")
+            return True
+        if self._limited(f"basic-login:{self.h.client_key()}", 10, 300, "too many login attempts; try again later"):
             return True
         expected_user = os.environ.get("MAKTABA_AUTH_USER", "maktaba")
         expected_pass = os.environ.get("MAKTABA_AUTH_PASSWORD", "")
@@ -462,23 +655,22 @@ class AssistantWebAPI:
             raise ValueError("JSON object required")
         username = str(body.get("username") or "")
         password = str(body.get("password") or "")
-        if not (_hmac.compare_digest(username, expected_user) and _hmac.compare_digest(password, expected_pass)):
+        # compare_digest rejects non-ASCII str, so compare bytes.
+        if not (hmac.compare_digest(username.encode(), expected_user.encode())
+                and hmac.compare_digest(password.encode(), expected_pass.encode())):
+            limiter.allow("admin-login-failures", 200, 3600)
             self.h._error(401, "invalid username or password")
             return True
         user = self.h._ensure_local_admin_user()
-        raw_token = self.store.ensure_default_api_token(int(user["id"]))
-        raw_session = self.store.create_auth_session(int(user["id"]), bootstrap_token=raw_token)
-        self.h._json({"user": self._user_safe(user), "api_token_once": raw_token},
-                     extra={"Set-Cookie": self._set_session_cookie(raw_session)})
+        raw_session = self.store.create_auth_session(int(user["id"]))
+        self.h._json({"user": self._user_safe(user)}, extra={"Set-Cookie": self._set_session_cookie(raw_session)})
         return True
 
     def _handle_dev_login(self) -> bool:
         if not google_auth.dev_login_enabled():
             self.h._error(404, "dev login is disabled")
             return True
-        client = self.h.client_address[0] if getattr(self.h, "client_address", None) else "unknown"
-        if not self._rate_limit_ok(f"dev-login:{client}", 20, 300):
-            self.h._error(429, "too many login attempts; try again later")
+        if self._limited(f"dev-login:{self.h.client_key()}", 20, 300, "too many login attempts; try again later"):
             return True
         body = self.h._read_json(32 * 1024) or {}
         if not isinstance(body, dict):
@@ -488,22 +680,8 @@ class AssistantWebAPI:
             email = email + "@localhost"
         name = str(body.get("name") or email.split("@")[0])[:120]
         user = self.store.upsert_google_user("dev:" + email, email, name, "", "")
-        raw_token = self.store.ensure_default_api_token(int(user["id"]))
-        raw_session = self.store.create_auth_session(int(user["id"]), bootstrap_token=raw_token)
-        self.h._json({"user": self._user_safe(user), "api_token_once": raw_token},
-                     extra={"Set-Cookie": self._set_session_cookie(raw_session)})
-        return True
-
-    def _handle_update_me(self) -> bool:
-        user = self._require_user()
-        if not user:
-            return True
-        body = self.h._read_json(32 * 1024)
-        if not isinstance(body, dict):
-            raise ValueError("JSON object required")
-        fields = {k: body[k] for k in ("name", "language", "gender") if k in body and body[k] is not None}
-        updated = self.store.update_user(int(user["id"]), **fields)
-        self.h._json({"user": self._user_safe(updated)})
+        raw_session = self.store.create_auth_session(int(user["id"]))
+        self.h._json({"user": self._user_safe(user)}, extra={"Set-Cookie": self._set_session_cookie(raw_session)})
         return True
 
     # ---- PATCH / DELETE --------------------------------------------------
@@ -521,17 +699,18 @@ class AssistantWebAPI:
         m = re.fullmatch(r"/api/sessions/([^/]+)", path)
         if m:
             session_id = m.group(1)
-            if "is_public" in body and body.get("is_public") is not None:
-                session = self.store.set_session_public(session_id, int(user["id"]), bool(body["is_public"]))
-            else:
-                fields = {k: body[k] for k in ("title", "summary", "language", "gender") if k in body and body[k] is not None}
-                session = self.store.update_session(session_id, int(user["id"]), **fields)
+            fields = {k: body[k] for k in ("title", "summary", "language", "gender") if body.get(k) is not None}
+            session = self.store.update_session(session_id, int(user["id"]), **fields)
+            if session is not None and "is_public" in body:
+                if not isinstance(body["is_public"], bool):
+                    raise ValueError("is_public must be true or false")
+                session = self.store.set_session_public(session_id, int(user["id"]), body["is_public"])
             if session is None:
                 self.h._error(404, "session not found")
                 return True
             self.h._json({"session": self._session_view(session)})
             return True
-        m = re.fullmatch(r"/api/sessions/([^/]+)/items/([^/]+)", path)
+        m = re.fullmatch(r"/api/sessions/([^/]+)/items/(\d+)", path)
         if m:
             fields = {k: body[k] for k in ("note", "title") if k in body and body[k] is not None}
             item = self.store.update_item(m.group(1), int(user["id"]), int(m.group(2)), **fields)
@@ -553,9 +732,10 @@ class AssistantWebAPI:
             if not self.store.delete_session(m.group(1), int(user["id"])):
                 self.h._error(404, "session not found")
             else:
+                self.assistant.cancel(m.group(1))
                 self.h._json({"ok": True})
             return True
-        m = re.fullmatch(r"/api/sessions/([^/]+)/items/([^/]+)", path)
+        m = re.fullmatch(r"/api/sessions/([^/]+)/items/(\d+)", path)
         if m:
             if not self.store.delete_item(m.group(1), int(user["id"]), int(m.group(2))):
                 self.h._error(404, "item not found")
@@ -563,8 +743,10 @@ class AssistantWebAPI:
                 session = self.store.get_session(m.group(1), int(user["id"]))
                 self.h._json({"ok": True, "session": self._session_view(session) if session else {}})
             return True
-        m = re.fullmatch(r"/api/tokens/([^/]+)", path)
+        m = re.fullmatch(r"/api/tokens/(\d+)", path)
         if m:
+            if self._require_account_owner() is None:
+                return True
             if not self.store.revoke_api_token(int(user["id"]), int(m.group(1))):
                 self.h._error(404, "token not found")
             else:
@@ -574,9 +756,9 @@ class AssistantWebAPI:
         return True
 
     # ---- artifacts / public sharing -------------------------------------
-    def _handle_artifact_content(self, artifact_id: str, public: bool) -> bool:
-        if public:
-            artifact = self.store.get_artifact_public(artifact_id)
+    def _handle_artifact_content(self, artifact_id: str, slug: str = "") -> bool:
+        if slug:
+            artifact = self.store.get_artifact_public(slug, artifact_id)
         else:
             user = self._require_user()
             if not user:
@@ -591,94 +773,39 @@ class AssistantWebAPI:
             self.h._error(404, "artifact file not found")
             return True
         self.h._send_file_range(file_path, str(artifact.get("mime") or "application/octet-stream"),
-                                str(artifact.get("filename") or file_path.name), public=public)
+                                str(artifact.get("filename") or file_path.name), public=bool(slug))
         return True
 
-    def _handle_public_session(self, path: str) -> bool:
-        m = re.fullmatch(r"/api/public/sessions/([^/]+)", path)
-        if not m:
-            self.h._error(404, "share not found")
-            return True
-        session = self.store.get_public_session(m.group(1))
+    def _public_session(self, slug: str) -> Optional[Dict[str, Any]]:
+        session = self.store.get_public_session(slug)
         if session is None:
             self.h._error(404, "share not found")
-            return True
-        items = self.store.list_items(session["id"], int(session["user_id"]))
-        artifacts = self.store.list_artifacts(session["id"], int(session["user_id"]))
-        public_items = [{k: item.get(k) for k in ("id", "kind", "lang", "book_id", "title", "author", "page_start", "page_end", "note", "text", "created_at")} for item in items]
-        public_artifacts = [{
-            "id": art["id"], "kind": art.get("kind"), "title": art.get("title"),
-            "mime": art.get("mime"), "filename": art.get("filename"), "size": art.get("size"),
-            "created_at": art.get("created_at"), "meta": art.get("meta") or {},
-            "url": f"/api/public/artifacts/{art['id']}/content",
-        } for art in artifacts]
-        self.h._json({"session": {
-            "id": session["id"], "title": session.get("title") or "Shared collection",
-            "summary": session.get("summary") or "", "language": session.get("language"),
-            "owner_name": session.get("owner_name"), "owner_picture": session.get("owner_picture"),
-            "is_public": True, "share_slug": session.get("share_slug"),
-            "public_url": "/share/" + str(session.get("share_slug")),
-            "created_at": session.get("created_at"), "updated_at": session.get("updated_at"),
-            "items": public_items, "artifacts": public_artifacts,
-        }})
-        return True
+            return None
+        user_id = int(session["user_id"])
+        return {
+            **{k: session.get(k) for k in ("title", "summary", "language", "owner_name", "share_slug", "created_at", "updated_at")},
+            "public_url": f"/share/{slug}",
+            "items": [self._item_view(i, slug) for i in self.store.list_items(session["id"], user_id)],
+            "artifacts": [self._artifact_view(a, f"/api/public/sessions/{slug}/artifacts") for a in self.store.list_artifacts(session["id"], user_id)],
+        }
 
-    def _handle_share_page(self, path: str) -> bool:
-        m = re.fullmatch(r"/share/([^/]+)", path)
-        if not m:
-            self.h._error(404, "share not found")
+    def _handle_share_page(self, slug: str, item_id: Optional[str]) -> bool:
+        if self._public_limited("collection"):
             return True
-        session = self.store.get_public_session(m.group(1))
-        if session is None:
-            self.h._error(404, "share not found")
-            return True
-        items = self.store.list_items(session["id"], int(session["user_id"]))
-        artifacts = self.store.list_artifacts(session["id"], int(session["user_id"]))
-        e = html.escape
-        title = e(str(session.get("title") or "Shared collection"))
-        owner = e(str(session.get("owner_name") or "Al-Maktaba user"))
-        summary = e(str(session.get("summary") or ""))
-        item_html = []
-        for item in items:
-            heading = e(str(item.get("title") or item.get("book_id") or "Untitled"))
-            meta = e(" · ".join(str(x) for x in [item.get("author"), ("pages %s-%s" % (item.get("page_start"), item.get("page_end") or item.get("page_start"))) if item.get("page_start") else ""] if x))
-            note = e(str(item.get("note") or ""))
-            text = e(str(item.get("text") or ""))[:4000]
-            item_html.append(f'<article class="share-item"><span class="badge">{e(str(item.get("kind") or "book"))}</span><h3>{heading}</h3>' + (f'<p class="meta">{meta}</p>' if meta else "") + (f'<p>{note}</p>' if note else "") + (f'<blockquote><pre>{text}</pre></blockquote>' if text else "") + "</article>")
-        artifact_html = []
-        for art in artifacts:
-            url = "/api/public/artifacts/" + quote(str(art["id"])) + "/content"
-            kind = str(art.get("kind") or "file")
-            name = e(str(art.get("title") or art.get("filename") or "Artifact"))
-            mime = str(art.get("mime") or "")
-            if mime.startswith("audio/"):
-                body = f'<audio controls preload="metadata" src="{url}"></audio>'
-            elif mime.startswith("video/"):
-                body = f'<video controls preload="metadata" src="{url}"></video>'
-            else:
-                body = f'<a class="share-download" href="{url}" target="_blank" rel="noopener">Download / open {e(str(art.get("filename") or kind))}</a>'
-            artifact_html.append(f'<article class="share-artifact"><span class="badge">{e(kind)}</span><h3>{name}</h3>{body}</article>')
-        doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} · Al-Maktaba</title><link rel="stylesheet" href="/static/assistant.css"></head><body class="share-page">
-<main class="share-wrap"><header class="share-header"><p class="eyebrow">Al-Maktaba shared collection</p><h1>{title}</h1><p class="share-owner">Curated by {owner}</p>{f'<p class="share-summary">{summary}</p>' if summary else ''}</header>
-<section><h2>Collection items</h2>{''.join(item_html) or '<p>No items yet.</p>'}</section>
-<section><h2>Artifacts</h2>{''.join(artifact_html) or '<p>No artifacts yet.</p>'}</section>
-<footer><a href="/">Open Al-Maktaba assistant</a></footer></main></body></html>"""
-        self.h._send(200, doc.encode("utf-8"), "text/html; charset=utf-8")
+        if self.store.get_public_session(slug) is None:
+            self.h.send_html("share-missing.html", status=404)
+        elif item_id:
+            self.h.send_html("reader.html")
+        else:
+            self.h.send_html_text(share_page.render(self._public_session(slug), self.h._base_url()))
+        return True
 
     def _handle_agent_card(self) -> bool:
-        try:
-            from maktaba.protocols import a2a_agent_card
-            card = a2a_agent_card(self.h._base_url())
-        except Exception:
-            card = {
-                "name": "Al-Maktaba Curation Agent",
-                "description": "Curates personal Islamic library collections and generates reading artifacts.",
-                "url": self.h._base_url() + "/a2a",
-                "version": "1.0.0",
-                "capabilities": {"streaming": False, "pushNotifications": False, "stateTransitionHistory": False},
-                "defaultInputModes": ["text/plain"],
-                "defaultOutputModes": ["text/plain", "application/json"],
-            }
-        self.h._json(card)
+        from maktaba.protocols import a2a_agent_card
+        self.h._json(a2a_agent_card(self.h._base_url()))
         return True
+
+
+_READER_ROUTES = {
+    "/api/reader": "page", "/api/reader/info": "info", "/api/reader/search": "search", "/api/page-image": "image",
+}

@@ -14,8 +14,43 @@ Each **agent session is a collection**. The three-panel UI has:
 All collection mutations are made through the shared tool layer in `maktaba/agent_tools.py`
 (search/read/add/update/remove/translate/transliterate/summarize/audio/epub/pdf/video/publish/list).
 `maktaba/agent.py` runs an OpenRouter tool-calling loop (`MAKTABA_AGENT_MODEL`, default
-`deepseek/deepseek-v4.1-flash-1214`) and falls back to deterministic tool-driven commands if
-the LLM is unavailable.
+`deepseek/deepseek-v4.1-flash-1214`). If the model fails, the reply lists what was already saved.
+
+While it works, the chat shows the model's reasoning, each search and page it opens, progress, and the
+reply as it is written. **Stop** ends the turn at once. Leaving or reloading the page does not: the turn
+finishes on the server and the page catches up. Each reply keeps its steps under "Took n steps".
+
+## Reader
+
+One reader serves `/read?lang=&id=&page=`, shared collections, and the panel inside the assistant.
+- **Original** shows the archived PDF page, **Text** the typeset text, **Side by side** both (wide screens).
+- The PDF decides page numbers. Text comes from stored page OCR, then the PDF's own text layer, then
+  archive.org's OCR (labelled as machine-read). Text that fails the quality check is not shown; the
+  original page appears instead with **Transcribe this page**, which runs OCR once and keeps the result.
+- `maktaba/documents.py` caches layouts in `documents.sqlite` beside the users database
+  (`MAKTABA_DOCUMENTS_DB`). It can be deleted at any time and is rebuilt on demand, except that
+  transcribed pages would need to be transcribed again.
+
+## Sharing
+
+- A share link opens a page listing every item with its cover, notes, passages, files, **Read** and
+  **Original source** links. No sign-in is needed. Excerpts open only the pages that were shared;
+  a book added without pages can be read in full.
+- Visitors see your display name, never your email or chat. Links are unlisted (`noindex`).
+- Signed-in visitors can **Save a copy** to their own account.
+- Stopping sharing retires the link for good, including its files. Sharing again creates a new link.
+- In chat the assistant can only propose sharing; the link is created when you press **Create share link**.
+
+## Limits
+
+| Setting | Default | Applies to |
+|---|---|---|
+| `MAKTABA_CHAT_DAILY_LIMIT` | 200 | chat messages per user per 24 hours, including A2A |
+| `MAKTABA_TRANSCRIBE_DAILY_LIMIT` | 500 | transcribed pages per 24 hours, all users |
+| `MAKTABA_TTS_DAILY_BUDGET_USD` | 0 (off) | estimated speech cost per UTC day |
+
+Fixed limits: 500 collections per user, 500 items per collection, 2 GB of generated files per user,
+100 generated items or translations per user per day, 20 calls per JSON-RPC batch.
 
 ## Authentication (Google OIDC)
 
@@ -28,7 +63,8 @@ Security properties:
 - Authorization code + **PKCE (S256)**, random **state** stored server-side and single-use, **nonce** verified in ID token.
 - ID token signature, issuer, audience, expiry, `email_verified`, and nonce validated by `google-auth`.
 - Login sessions are random 256-bit HttpOnly cookies (`SameSite=Lax`, `Secure` on HTTPS) stored hashed in SQLite.
-- Per-user API tokens are random `mkt_…` strings stored as SHA-256 hashes; shown once at login/settings.
+- Per-user API tokens are random `mkt_…` strings stored as SHA-256 hashes. The first one is created when you
+  first open Settings, and each is shown once. A token cannot list, create or revoke tokens.
 - Google login is disabled until credentials are configured. The existing admin Basic credentials
   work through the login gate as a local admin fallback (`/api/auth/basic-login`).
 
@@ -57,17 +93,24 @@ owner-checked `/api/artifacts/<id>/content` (Range supported) or public share UR
 
 ## Assistant API (cookie session or `Authorization: Bearer mkt_...`)
 
-- `GET /api/auth/me` (public) — auth config + user; `api_token_once` delivered once after login.
+- `GET /api/auth/me` (public) — auth config + user
 - `GET /auth/google/login`, `GET /auth/google/callback`
 - `POST /auth/logout`, `POST /api/auth/basic-login` (admin fallback), `POST /api/auth/dev-login` (dev only)
 - `GET/PATCH /api/me` — profile name/language/gender
 - `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/<id>`
-- `POST /api/sessions/<id>/messages` — `{message, language?}` -> `{reply, session, tool_events, quick_replies}`
+- `POST /api/sessions/<id>/messages` — `{message}` -> `{reply, tool_events, stopped, session}`. With
+  `Accept: text/event-stream` it streams `thinking`, `reasoning`, `text`, `text_break`, `tool_start`,
+  `tool_progress`, `tool_end`, `collection`, then `done` or `error`. 409 while a turn is running.
+- `POST /api/sessions/<id>/cancel` — stop the running turn
 - `POST /api/sessions/<id>/items`, `PATCH/DELETE /api/sessions/<id>/items/<item_id>`
-- `POST /api/sessions/<id>/share` and `PATCH /api/sessions/<id> {is_public}`
+- `PATCH /api/sessions/<id> {is_public}` — start or stop sharing
+- `GET /api/reader`, `/api/reader/info`, `/api/reader/search`, `/api/page-image` (`lang`, `id`, `page`, `thumb=1`)
+- `POST /api/reader/transcribe` — `{lang, id, page}`
+- `POST /api/shared/<slug>/copy` — save a shared collection to your account
 - `GET /api/artifacts/<id>/content`
 - `GET/POST /api/tokens`, `DELETE /api/tokens/<id>` (raw token returned only on POST)
-- Public: `GET /api/public/sessions/<slug>`, `GET /api/public/artifacts/<id>/content`, `GET /share/<slug>`
+- Public: `GET /share/<slug>`, `GET /share/<slug>/read/<item>`, `GET /api/public/sessions/<slug>`,
+  `.../items/<item>/(info|page|image|search)`, `.../artifacts/<id>/content`
 - `GET /.well-known/agent-card.json` (A2A v1.0 card)
 
 ## MCP and A2A for other agents

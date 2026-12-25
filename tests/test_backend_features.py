@@ -1,5 +1,6 @@
 """Tests for the backend HTTP feature set (profile, daily, TTS, audio, feeds, plugins, MCP, PWA)."""
 
+import os
 import hashlib
 import http.client
 import json
@@ -15,6 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
+os.environ["MAKTABA_BUCKET"] = ""  # keep page rendering off the network
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -605,6 +607,7 @@ class BackendFeatureTests(unittest.TestCase):
         (static_dir / "manifest.webmanifest").write_text(json.dumps(manifest), encoding="utf-8")
         (static_dir / "sw.js").write_text("self.addEventListener('install', () => {});", encoding="utf-8")
         (static_dir / "offline.html").write_text("<html>Offline</html>", encoding="utf-8")
+        (static_dir / "assistant.html").write_text("<html>Al-Maktaba Catalog</html>", encoding="utf-8")
         (static_dir / "icons" / "icon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'></svg>", encoding="utf-8")
         (static_dir / "rooticon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'></svg>", encoding="utf-8")
         with mock.patch.object(server_mod, "STATIC_DIR", static_dir):

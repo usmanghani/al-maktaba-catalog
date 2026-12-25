@@ -416,6 +416,9 @@ def handle_mcp(
     )
 
 
+MAX_RPC_BATCH = 20
+
+
 def handle_mcp_batch(
     payload: Any,
     *,
@@ -440,8 +443,8 @@ def handle_mcp_batch(
                 user=user,
             )
         return _rpc_error(None, -32600, "Invalid Request")
-    if not parsed:
-        return _rpc_error(None, -32600, "Invalid Request")
+    if not parsed or len(parsed) > MAX_RPC_BATCH:
+        return _rpc_error(None, -32600, f"Invalid Request: a batch must contain 1 to {MAX_RPC_BATCH} calls")
     responses: List[Dict[str, Any]] = []
     for item in parsed:
         response = _handle_mcp_message(
@@ -1266,8 +1269,8 @@ def handle_a2a(
         )
 
     if isinstance(parsed, list):
-        if not parsed:
-            return _rpc_error(None, -32600, "Invalid Request")
+        if not parsed or len(parsed) > MAX_RPC_BATCH:
+            return _rpc_error(None, -32600, f"Invalid Request: a batch must contain 1 to {MAX_RPC_BATCH} calls")
         responses: List[Dict[str, Any]] = []
         for item in parsed:
             response = handle_one(item)

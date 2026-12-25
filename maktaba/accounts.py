@@ -37,7 +37,6 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
     user_id INTEGER NOT NULL,
     created_at REAL NOT NULL,
     expires_at REAL NOT NULL,
-    bootstrap_token TEXT,
     FOREIGN KEY(user_id) REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS oauth_states (
@@ -153,6 +152,11 @@ def _json_load(value: Any, default: Any) -> Any:
         return default
 
 
+MAX_SESSIONS_PER_USER = 500
+MAX_ITEMS_PER_SESSION = 500
+_ITEM_TEXT_LIMITS = {"note": 4000, "text": 20000}
+
+
 class AccountStore:
     """Thread-safe-enough SQLite store using short-lived WAL connections."""
 
@@ -160,6 +164,9 @@ class AccountStore:
         self.db_path = str(db_path or DEFAULT_USERS_DB)
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self.init_schema()
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(self.db_path + suffix):
+                os.chmod(self.db_path + suffix, 0o600)
 
     def _connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.db_path, timeout=15.0)
@@ -172,6 +179,9 @@ class AccountStore:
         with self._connect() as con:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(SCHEMA)
+            if any(r["name"] == "bootstrap_token" for r in con.execute("PRAGMA table_info(auth_sessions)")):
+                # Earlier builds parked a plaintext API token here until first page load.
+                con.execute("ALTER TABLE auth_sessions DROP COLUMN bootstrap_token")
 
     # ---- OAuth state -----------------------------------------------------
     def create_oauth_state(self, state: str, nonce: str, code_verifier: str, redirect_uri: str, next_path: str) -> None:
@@ -217,7 +227,8 @@ class AccountStore:
             else:
                 user_id = int(row["id"])
                 con.execute(
-                    "UPDATE users SET email=?, name=COALESCE(NULLIF(?, ''), name), picture=COALESCE(NULLIF(?, ''), picture), "
+                    # A name the user chose in Settings outlives later sign-ins.
+                    "UPDATE users SET email=?, name=COALESCE(NULLIF(name, ''), ?), picture=COALESCE(NULLIF(?, ''), picture), "
                     "locale=COALESCE(NULLIF(?, ''), locale), last_login_at=? WHERE id=?",
                     (email, name, picture, locale, now, user_id),
                 )
@@ -240,7 +251,7 @@ class AccountStore:
             if key == "gender" and value not in GENDERS:
                 raise ValueError("gender must be male or female")
             updates.append(f"{key} = ?")
-            params.append(allowed[key](value))
+            params.append(allowed[key](value).strip()[:120 if key == "name" else 500])
         if not updates:
             return self.get_user(user_id)
         params.append(int(user_id))
@@ -249,39 +260,26 @@ class AccountStore:
         return self.get_user(user_id)
 
     # ---- auth sessions ---------------------------------------------------
-    def create_auth_session(self, user_id: int, days: int = 30, bootstrap_token: Optional[str] = None) -> str:
+    def create_auth_session(self, user_id: int, days: int = 30) -> str:
         raw = secrets.token_urlsafe(32)
         now = _now()
         with self._connect() as con:
             con.execute(
-                "INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at, bootstrap_token) VALUES (?, ?, ?, ?, ?)",
-                (_hash_secret(raw), int(user_id), now, now + days * 86400, bootstrap_token),
+                "INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                (_hash_secret(raw), int(user_id), now, now + days * 86400),
             )
             con.execute("DELETE FROM auth_sessions WHERE expires_at < ?", (now,))
         return raw
 
-    def get_user_by_auth_session(self, raw: str, include_bootstrap: bool = False) -> Optional[Dict[str, Any]]:
+    def get_user_by_auth_session(self, raw: str) -> Optional[Dict[str, Any]]:
         if not raw:
             return None
-        now = _now()
         with self._connect() as con:
             row = con.execute(
-                "SELECT s.*, u.* , s.token_hash AS _session_hash FROM auth_sessions s JOIN users u ON u.id = s.user_id "
-                "WHERE s.token_hash = ? AND s.expires_at > ?",
-                (_hash_secret(raw), now),
+                "SELECT u.* FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+                (_hash_secret(raw), _now()),
             ).fetchone()
-            if row is None:
-                return None
-            data = dict(row)
-            user = {k: data[k] for k in ("id", "google_sub", "email", "name", "picture", "locale", "language", "gender", "created_at", "last_login_at")}
-            user["_session_hash"] = data["_session_hash"]
-            if include_bootstrap:
-                user["_bootstrap_token"] = data.get("bootstrap_token")
-            return user
-
-    def clear_bootstrap_token(self, session_hash: str) -> None:
-        with self._connect() as con:
-            con.execute("UPDATE auth_sessions SET bootstrap_token = NULL WHERE token_hash = ?", (session_hash,))
+            return dict(row) if row else None
 
     def delete_auth_session(self, raw: str) -> None:
         if not raw:
@@ -309,17 +307,6 @@ class AccountStore:
             "revoked_at": None,
             "token": raw,
         }
-
-    def ensure_default_api_token(self, user_id: int) -> Optional[str]:
-        """Generate a token on first login; return raw once if newly created."""
-        with self._connect() as con:
-            existing = con.execute(
-                "SELECT 1 FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL LIMIT 1", (int(user_id),)
-            ).fetchone()
-        if existing:
-            return None
-        token = self.create_api_token(user_id, label="Google login")
-        return token["token"]
 
     def list_api_tokens(self, user_id: int) -> List[Dict[str, Any]]:
         with self._connect() as con:
@@ -374,7 +361,15 @@ class AccountStore:
             ).fetchall()
             return [self._session_row(r) for r in rows]
 
+    def _check_session_quota(self, user_id: int) -> None:
+        with self._connect() as con:
+            count = con.execute(
+                "SELECT COUNT(*) FROM agent_sessions WHERE user_id=? AND deleted_at IS NULL", (int(user_id),)).fetchone()[0]
+        if count >= MAX_SESSIONS_PER_USER:
+            raise ValueError("You have reached the limit for collections. Delete one you no longer need.")
+
     def create_session(self, user_id: int, title: str = "", language: str = "ur", gender: Optional[str] = None) -> Dict[str, Any]:
+        self._check_session_quota(user_id)
         sid = "ses_" + uuid.uuid4().hex
         now = _now()
         lang = language if language in SUPPORTED_LANGS else "ur"
@@ -416,6 +411,8 @@ class AccountStore:
                     raise ValueError("gender must be male or female")
             elif key == "is_public":
                 value = 1 if bool(value) else 0
+            else:
+                value = str(value).strip()[:160 if key == "title" else 2000]
             updates.append(f"{key} = ?")
             params.append(value)
         if not updates:
@@ -438,22 +435,48 @@ class AccountStore:
             ).fetchone()
             if row is None:
                 return None
-            slug = row["share_slug"]
-            if public and not slug:
-                slug = secrets.token_urlsafe(12)
+            # Turning sharing off retires the link for good; sharing again makes a new one.
+            slug = (row["share_slug"] or secrets.token_urlsafe(12)) if public else None
             con.execute(
                 "UPDATE agent_sessions SET is_public=?, share_slug=?, updated_at=? WHERE id=? AND user_id=?",
                 (1 if public else 0, slug, _now(), session_id, int(user_id)),
             )
         return self.get_session(session_id, user_id)
 
-    def delete_session(self, session_id: str, user_id: int) -> bool:
+    def copy_session(self, session_id: str, user_id: int) -> Dict[str, Any]:
+        """Copy a collection's title, summary and items into another account."""
+        self._check_session_quota(user_id)
+        now = _now()
+        new_id = "ses_" + uuid.uuid4().hex
         with self._connect() as con:
-            cur = con.execute(
-                "UPDATE agent_sessions SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
-                (_now(), _now(), session_id, int(user_id)),
+            con.execute(
+                "INSERT INTO agent_sessions (id, user_id, title, summary, language, gender, created_at, updated_at) "
+                "SELECT ?, ?, title, summary, language, NULL, ?, ? FROM agent_sessions WHERE id=?",
+                (new_id, int(user_id), now, now, session_id),
             )
-            return cur.rowcount > 0
+            con.execute(
+                "INSERT INTO collection_items (session_id, user_id, kind, lang, book_id, title, author, page_start, page_end, note, text, meta, created_at, updated_at) "
+                "SELECT ?, ?, kind, lang, book_id, title, author, page_start, page_end, note, text, meta, ?, ? "
+                "FROM collection_items WHERE session_id=? ORDER BY id",
+                (new_id, int(user_id), now, now, session_id),
+            )
+        return self.get_session(new_id, user_id)  # type: ignore[return-value]
+
+    def delete_session(self, session_id: str, user_id: int) -> bool:
+        """Remove a collection with its chat, items and generated files."""
+        if self.get_session(session_id, user_id) is None:
+            return False
+        with self._connect() as con:
+            files = [r[0] for r in con.execute("SELECT file_path FROM artifacts WHERE session_id=?", (session_id,))]
+            for table in ("messages", "collection_items", "artifacts", "a2a_tasks"):
+                con.execute(f"DELETE FROM {table} WHERE session_id=?", (session_id,))
+            con.execute("DELETE FROM agent_sessions WHERE id=? AND user_id=?", (session_id, int(user_id)))
+        for path in files:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        return True
 
     def get_public_session(self, slug: str) -> Optional[Dict[str, Any]]:
         if not slug:
@@ -484,6 +507,12 @@ class AccountStore:
             con.execute("UPDATE agent_sessions SET updated_at=? WHERE id=? AND user_id=?", (now, session_id, int(user_id)))
             return {"id": int(cur.lastrowid), "session_id": session_id, "role": role, "content": content,
                     "tool_events": tool_events or [], "created_at": now}
+
+    def count_user_messages(self, user_id: int, since: float) -> int:
+        with self._connect() as con:
+            return con.execute(
+                "SELECT COUNT(*) FROM messages WHERE user_id=? AND role='user' AND created_at>?", (int(user_id), since)
+            ).fetchone()[0]
 
     def list_messages(self, session_id: str, user_id: int, limit: int = 200) -> List[Dict[str, Any]]:
         with self._connect() as con:
@@ -529,11 +558,14 @@ class AccountStore:
         now = _now()
         meta = fields.get("meta") if isinstance(fields.get("meta"), dict) else {}
         with self._connect() as con:
+            count = con.execute("SELECT COUNT(*) FROM collection_items WHERE session_id=?", (session_id,)).fetchone()[0]
+            if count >= MAX_ITEMS_PER_SESSION:
+                raise ValueError(f"A collection can hold at most {MAX_ITEMS_PER_SESSION} items.")
             cur = con.execute(
                 "INSERT INTO collection_items (session_id, user_id, kind, lang, book_id, title, author, page_start, page_end, note, text, meta, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (session_id, int(user_id), kind, lang,
-                 (str(fields.get("book_id")).strip() if fields.get("book_id") else None),
+                 (str(fields.get("book_id")).strip()[:300] if fields.get("book_id") else None),
                  str(fields.get("title") or "")[:300],
                  str(fields.get("author") or "")[:300],
                  page_start, page_end,
@@ -571,7 +603,7 @@ class AccountStore:
             if key == "kind" and value not in ("book", "excerpt", "note"):
                 raise ValueError("kind must be book, excerpt or note")
             updates.append(f"{key} = ?")
-            params.append(value)
+            params.append(value if allowed[key] is int else str(value)[:_ITEM_TEXT_LIMITS.get(key, 300)])
         if not updates:
             return self.get_item(session_id, user_id, item_id)
         updates.append("updated_at = ?")
@@ -600,7 +632,6 @@ class AccountStore:
         data["meta"] = _json_load(data.get("meta"), {})
         data["created_at"] = float(data.get("created_at") or 0.0)
         data["url"] = f"/api/artifacts/{data['id']}/content"
-        data["public_url"] = f"/api/public/artifacts/{data['id']}/content"
         return data
 
     def add_artifact(
@@ -634,14 +665,19 @@ class AccountStore:
             row = con.execute("SELECT * FROM artifacts WHERE id=? AND user_id=?", (artifact_id, int(user_id))).fetchone()
             return self._artifact_row(row) if row else None
 
-    def get_artifact_public(self, artifact_id: str) -> Optional[Dict[str, Any]]:
+    def get_artifact_public(self, slug: str, artifact_id: str) -> Optional[Dict[str, Any]]:
+        """Artifact of a collection that is shared under ``slug`` right now."""
         with self._connect() as con:
             row = con.execute(
                 "SELECT a.* FROM artifacts a JOIN agent_sessions s ON s.id = a.session_id "
-                "WHERE a.id=? AND s.is_public=1 AND s.deleted_at IS NULL",
-                (artifact_id,),
+                "WHERE a.id=? AND s.share_slug=? AND s.is_public=1 AND s.deleted_at IS NULL",
+                (artifact_id, slug),
             ).fetchone()
             return self._artifact_row(row) if row else None
+
+    def artifact_bytes(self, user_id: int) -> int:
+        with self._connect() as con:
+            return int(con.execute("SELECT COALESCE(SUM(size), 0) FROM artifacts WHERE user_id=?", (int(user_id),)).fetchone()[0])
 
     def list_artifacts(self, session_id: str, user_id: int) -> List[Dict[str, Any]]:
         with self._connect() as con:

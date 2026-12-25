@@ -130,7 +130,8 @@ def normalize_text(text: str, source: str = "") -> str:
         text = RTL_RUN_RE.sub(lambda m: m.group(0)[::-1], text)
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n{4,}", "\n\n\n", text)
-    return text.strip()
+    # Form feeds mark page ends; leading ones are blank pages and must survive.
+    return text.strip(" \t\n")
 
 
 def text_quality_ok(text: str, lang: str) -> Tuple[bool, str]:
@@ -161,21 +162,11 @@ def text_quality_ok(text: str, lang: str) -> Tuple[bool, str]:
 
 
 def split_pages(text: str, max_chars: int = 3200) -> List[str]:
+    """One entry per printed page when the text marks them, else fixed-size chunks."""
     if "\f" in text:
-        raw = [p.strip() for p in text.split("\f")]
-        pages: List[str] = []
-        for p in raw:
-            if not p:
-                continue
-            while len(p) > max_chars * 2:
-                cut = p.rfind("\n", 0, max_chars)
-                if cut < max_chars // 2:
-                    cut = max_chars
-                pages.append(p[:cut].strip())
-                p = p[cut:].strip()
-            if p:
-                pages.append(p)
-        return pages
+        # Blank pages stay, so that entry n is always page n of the PDF.
+        pages = [p.strip() for p in text.removesuffix("\f").split("\f")]
+        return pages if any(pages) else []
     pages = []
     rest = text.strip()
     while rest:
@@ -551,9 +542,10 @@ def ingest_one(
                     raw = resp.read(min(8 * 1024 * 1024, 4 * 1024 * 1024))
                 djvu = normalize_text(raw.decode("utf-8", "replace"))
                 pdf_ok, _ = text_quality_ok(text, lang)
+                pdf_pages = len(split_pages(text))
                 djvu_ok, _ = text_quality_ok(djvu, lang)
                 if len(djvu) > len(text) or (djvu_ok and not pdf_ok):
-                    text = djvu
+                    text = _paged_archive_text(txt_url, pdf_pages) or djvu
                     text_source = "archive_djvu"
             except Exception:
                 pass
@@ -638,6 +630,16 @@ def ingest_one(
         return f"ingested:{page_count}p,{len(text)}c,{pdf_size}b,{text_source}"
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def _paged_archive_text(txt_url: str, pdf_pages: int) -> str:
+    """archive.org OCR with page breaks, or '' when it does not match this PDF page for page."""
+    from maktaba.documents import archive_page_texts
+    try:
+        pages = archive_page_texts(re.sub(r"_djvu\.txt$", "_djvu.xml", txt_url))
+    except (OSError, ValueError, SyntaxError):  # ElementTree's ParseError is a SyntaxError.
+        return ""
+    return normalize_text("\f".join(pages)) if len(pages) == pdf_pages else ""
 
 
 def candidate_order(cands: List[Dict[str, Any]], per_bucket: int) -> List[Dict[str, Any]]:

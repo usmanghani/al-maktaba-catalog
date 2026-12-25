@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+os.environ["MAKTABA_BUCKET"] = ""  # keep page rendering off the network
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -417,10 +418,10 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         html = body.decode("utf-8")
         self.assertIn("Maktaba Assistant", html)
-        self.assertIn("/static/assistant-v3.js", html)
+        self.assertIn("/static/assistant.js", html)
         self.assertIn("chatMessages", html)
         self.assertIn("collectionItems", html)
-        status, assistant_js = self.get("/static/assistant-v3.js")
+        status, assistant_js = self.get("/static/assistant.js")
         self.assertEqual(status, 200)
         self.assertIn("/api/sessions", assistant_js.decode("utf-8"))
         self.assertIn("/api/auth/me", assistant_js.decode("utf-8"))

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reader · Al-Maktaba</title>
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/Amiri-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <link rel="stylesheet" href="/static/reader.css">
+</head>
+<body class="reader-body">
+  <header class="rd-bar">
+    <a id="backLink" class="icon-btn" href="/" aria-label="Close reader" title="Close (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></a>
+    <div class="rd-title">
+      <h1 id="bookTitle">Opening book…</h1>
+      <p id="bookAuthor"></p>
+    </div>
+    <div class="rd-tools">
+      <div class="segmented" role="group" aria-label="Page view" id="modes" hidden>
+        <button type="button" data-mode="scan">Original</button>
+        <button type="button" data-mode="text">Text</button>
+        <button type="button" data-mode="both">Side by side</button>
+      </div>
+      <div class="rd-size" role="group" aria-label="Size">
+        <button type="button" class="icon-btn" id="smaller" aria-label="Smaller" title="Smaller (−)">−</button>
+        <button type="button" class="icon-btn" id="larger" aria-label="Larger" title="Larger (+)">+</button>
+      </div>
+      <button type="button" class="icon-btn" id="searchToggle" aria-label="Search in this book" title="Search in this book (/)" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5"/><path d="M13 13l4 4"/></svg></button>
+      <button type="button" class="btn primary small" id="addButton" hidden>Add page</button>
+      <details class="rd-menu" id="moreMenu" hidden>
+        <summary class="icon-btn" aria-label="More options" title="More options"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h.01M10 10h.01M16 10h.01" stroke-width="3"/></svg></summary>
+        <div class="menu-list" id="menuList"></div>
+      </details>
+    </div>
+  </header>
+
+  <section id="searchPanel" class="rd-search" aria-label="Search in this book" hidden>
+    <form id="searchForm">
+      <label class="sr-only" for="searchInput">Search in this book</label>
+      <input id="searchInput" type="search" dir="auto" autocomplete="off" placeholder="Search in this book" maxlength="200">
+      <button type="submit" class="btn primary small">Search</button>
+    </form>
+    <p id="searchStatus" class="inline-status" role="status"></p>
+    <ol id="searchResults"></ol>
+  </section>
+
+  <main id="pages" class="rd-pages" tabindex="0" aria-label="Book pages"></main>
+
+  <footer class="rd-foot" id="footer" hidden>
+    <button type="button" class="icon-btn" id="prevPage" aria-label="Previous page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12l6-6 6 6"/></svg></button>
+    <input type="range" id="scrubber" min="1" value="1" aria-label="Go to page">
+    <label class="page-jump"><span class="sr-only">Page number</span>
+      <input id="pageInput" type="number" min="1" inputmode="numeric" value="1"><span id="pageTotal"></span></label>
+    <button type="button" class="icon-btn" id="nextPage" aria-label="Next page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8l6 6 6-6"/></svg></button>
+  </footer>
+
+  <dialog id="collectionPicker" class="picker">
+    <h2>Add to which collection?</h2>
+    <div id="pickerList"></div>
+    <form method="dialog"><button class="btn ghost small">Cancel</button></form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/ui.js"></script>
+  <script src="/static/reader.js"></script>
+</body>
+</html>

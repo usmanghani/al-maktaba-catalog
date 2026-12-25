@@ -2,16 +2,22 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+  const { make, setLang, copyText, renderMarkdown } = window.MaktabaUI;
 
   const DEFAULT_PROMPTS = [
     'Build me a collection on purification of the heart',
     'Find readable books on tawheed',
-    'Make an audio summary of my collection'
+    'Which books explain how to pray?'
   ];
+  const FOLLOW_UPS = ['Suggest related books', 'Summarize this collection', 'Make an EPUB of this collection'];
+  const AUTH_ERRORS = {
+    denied: 'Google sign-in was cancelled.',
+    expired: 'That sign-in attempt expired. Please try again.',
+    failed: 'Google sign-in didn’t complete. Please try again.',
+    not_configured: 'Google sign-in isn’t set up on this server.'
+  };
   const LANG_LABELS = { ur: 'Urdu', ar: 'Arabic', en: 'English', hi: 'Hindi' };
-  const RTL_LANGS = ['ar', 'ur', 'fa', 'he'];
   const KIND_LABELS = { book: 'Book', excerpt: 'Excerpt', note: 'Note' };
-  const ITEM_KINDS = ['book', 'excerpt', 'note'];
   const ARTIFACT_LABELS = {
     audio: 'Audio', video: 'Video', pdf: 'PDF', epub: 'EPUB',
     summary: 'Summary', translation: 'Translation', transliteration: 'Transliteration', other: 'File'
@@ -40,27 +46,16 @@
     chatForm: $('chatForm'),
     chatInput: $('chatInput'),
     chatSend: $('chatSend'),
+    chatStop: $('chatStop'),
     collectionTitle: $('collectionTitle'),
     collectionSummary: $('collectionSummary'),
     shareBtn: $('shareBtn'),
-    copyShareBtn: $('copyShareBtn'),
-    shareLinkRow: $('shareLinkRow'),
-    shareUrl: $('shareUrl'),
+    shareBox: $('shareBox'),
     itemCount: $('itemCount'),
     artifactCount: $('artifactCount'),
     collectionItems: $('collectionItems'),
     collectionArtifacts: $('collectionArtifacts'),
-    readerBackdrop: $('readerBackdrop'),
-    readerTitle: $('readerTitle'),
-    readerAuthor: $('readerAuthor'),
-    readerClose: $('readerClose'),
-    readerPrev: $('readerPrev'),
-    readerNext: $('readerNext'),
-    readerPageInput: $('readerPageInput'),
-    readerPageTotal: $('readerPageTotal'),
-    readerAddStatus: $('readerAddStatus'),
-    addExcerptBtn: $('addExcerptBtn'),
-    readerContent: $('readerContent'),
+    readerOverlay: $('readerOverlay'),
     settingsModal: $('settingsModal'),
     settingsClose: $('settingsClose'),
     profileForm: $('profileForm'),
@@ -84,22 +79,13 @@
     sessions: [],
     currentId: null,
     session: null,
-    sending: false,
-    quickReplies: [],
+    starting: false,
+    runs: {},
     tokens: [],
-    rawToken: null,
-    reader: null,
     loadSeq: 0
   };
 
   /* ---------- Small DOM / formatting helpers ---------- */
-
-  function make(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = String(text);
-    return node;
-  }
 
   function clearNode(node) {
     if (node) node.replaceChildren();
@@ -114,21 +100,19 @@
     return '';
   }
 
+  /* Same-origin address, or null. Parsing first matters: browsers ignore tabs inside URLs. */
   function safePath(value) {
-    if (typeof value !== 'string') return null;
-    const raw = value.trim();
-    if (!raw || raw[0] !== '/' || raw[1] === '/' || raw[1] === '\\') return null;
-    return raw;
+    if (typeof value !== 'string' || !value.trim()) return null;
+    try {
+      const url = new URL(value, window.location.origin);
+      return url.origin === window.location.origin ? url.href : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   function absoluteFromPath(path) {
-    const safe = safePath(path);
-    if (!safe) return '';
-    try {
-      return new URL(safe, window.location.origin).href;
-    } catch (_) {
-      return '';
-    }
+    return safePath(path) || '';
   }
 
   function toDate(value) {
@@ -182,10 +166,6 @@
     return (n / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
-  function directionFor(lang) {
-    return RTL_LANGS.indexOf(String(lang || '').toLowerCase()) !== -1 ? 'rtl' : 'ltr';
-  }
-
   function languageLabel(lang) {
     return LANG_LABELS[lang] || (lang ? String(lang).toUpperCase() : '');
   }
@@ -196,17 +176,6 @@
     const first = parts[0][0] || '';
     const last = parts.length > 1 ? parts[parts.length - 1][0] : '';
     return (first + last).toUpperCase().slice(0, 2);
-  }
-
-  function toolEventLabel(ev) {
-    if (ev === null || ev === undefined) return '';
-    if (typeof ev === 'string') return ev.trim().slice(0, 160);
-    if (typeof ev !== 'object') return String(ev).slice(0, 160);
-    const name = firstText(ev.label, ev.name, ev.tool, ev.type, ev.action);
-    const detail = firstText(ev.detail, ev.message, ev.summary, ev.description, ev.status, ev.result, ev.error);
-    let out = name;
-    if (detail && detail !== name) out = name ? name + ' · ' + detail : detail;
-    return out.replace(/\s+/g, ' ').trim().slice(0, 200);
   }
 
   function normalizeSession(raw) {
@@ -227,98 +196,29 @@
     return next;
   }
 
-  function isPending(message) {
-    return Boolean(message && typeof message.id === 'string' && message.id.indexOf('pending-') === 0);
-  }
-
-  function pickError(data) {
-    if (!data) return '';
-    if (typeof data === 'string') return data;
-    return firstText(data.error, data.message, data.detail);
-  }
-
-  function copyText(text) {
-    if (!text) return Promise.resolve(false);
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () {
-        return legacyCopy(text);
-      });
-    }
-    return Promise.resolve(legacyCopy(text));
-  }
-
-  function legacyCopy(text) {
-    try {
-      const area = document.createElement('textarea');
-      area.value = text;
-      area.setAttribute('readonly', '');
-      area.style.position = 'fixed';
-      area.style.top = '-1000px';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      const ok = document.execCommand('copy');
-      area.remove();
-      return Boolean(ok);
-    } catch (_) {
-      return false;
-    }
-  }
-
   /* ---------- API ---------- */
 
-  function api(path, options) {
-    const opts = Object.assign({ credentials: 'same-origin', headers: {} }, options || {});
-    opts.headers = Object.assign({}, opts.headers);
-    if (opts.body !== undefined && opts.body !== null && typeof opts.body !== 'string') {
-      opts.body = JSON.stringify(opts.body);
-      opts.headers['Content-Type'] = 'application/json';
+  async function api(path, options) {
+    try {
+      return await window.MaktabaUI.api(path, options);
+    } catch (err) {
+      if (err.status === 401) showAuthGate(state.configured);
+      throw err;
     }
-    if (!opts.headers.Accept) opts.headers.Accept = 'application/json';
-    return fetch(path, opts).catch(function () {
-      throw new Error('Network error. Check your connection and try again.');
-    }).then(async function (res) {
-      let data = null;
-      const text = await res.text();
-      if (text) {
-        try { data = JSON.parse(text); } catch (_) { data = null; }
-      }
-      if (res.status === 401) {
-        showAuthGate(state.configured);
-        const error = new Error(pickError(data) || 'Please sign in to continue.');
-        error.status = 401;
-        throw error;
-      }
-      if (!res.ok) {
-        const error = new Error(pickError(data) || ('Request failed (' + res.status + ')'));
-        error.status = res.status;
-        error.data = data;
-        throw error;
-      }
-      return data || {};
-    });
   }
 
   async function bootstrap() {
     els.bootScreen.hidden = false;
     els.authGate.hidden = true;
     els.assistantApp.hidden = true;
-    let me = null;
+    let me;
     try {
-      const res = await fetch('/api/auth/me', {
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' }
-      });
-      const text = await res.text();
-      if (text) {
-        try { me = JSON.parse(text); } catch (_) { me = null; }
-      }
-      if (!res.ok) throw new Error(pickError(me) || 'Could not verify your session.');
+      me = await window.MaktabaUI.api('/api/auth/me');
     } catch (err) {
-      showAuthGate(state.configured, err.message || 'Could not reach the server. Try again.');
+      showAuthGate(state.configured, err.message);
       return false;
     }
-    me = me || {};
+    const params = new URLSearchParams(window.location.search);
     state.configured = {
       google_configured: Boolean(me.google_configured),
       dev_login: Boolean(me.dev_login),
@@ -326,12 +226,16 @@
     };
     if (!me.authenticated) {
       state.user = null;
-      showAuthGate(state.configured);
+      showAuthGate(state.configured, AUTH_ERRORS[params.get('auth_error')] || '');
       return false;
     }
+    const next = safePath(params.get('next'));
+    if (next && next !== window.location.origin + '/') {
+      window.location.replace(next);
+      return true;
+    }
     state.user = me.user || null;
-    if (me.api_token_once) state.rawToken = String(me.api_token_once);
-    enterApp();
+    enterApp(params.get('c'));
     return true;
   }
 
@@ -341,8 +245,7 @@
     state.session = null;
     state.currentId = null;
     state.sessions = [];
-    state.quickReplies = [];
-    state.sending = false;
+    state.runs = {};
     state.tokens = [];
     if (config) {
       state.configured = {
@@ -366,16 +269,13 @@
       const err = make('p', 'auth-error', message);
       err.setAttribute('role', 'alert');
       body.appendChild(err);
-      const retry = make('button', 'btn ghost small', 'Try again');
-      retry.type = 'button';
-      retry.addEventListener('click', function () { bootstrap(); });
-      body.appendChild(retry);
     }
     const cfg = state.configured || {};
     if (cfg.google_configured) {
       const link = document.createElement('a');
       link.className = 'btn google-btn';
-      link.href = '/auth/google/login?next=/';
+      const next = safePath(new URLSearchParams(window.location.search).get('next')) || '/';
+      link.href = '/auth/google/login?next=' + encodeURIComponent(next.replace(window.location.origin, ''));
       link.textContent = 'Sign in with Google';
       body.appendChild(link);
       if (cfg.dev_login) body.appendChild(make('p', 'auth-divider', 'or use a developer account'));
@@ -494,7 +394,7 @@
     body.appendChild(make('p', 'auth-foot', 'Your collections, notes, and generated artifacts stay private to your account.'));
   }
 
-  function enterApp() {
+  function enterApp(sessionId) {
     state.authenticated = true;
     els.bootScreen.hidden = true;
     els.authGate.hidden = true;
@@ -502,6 +402,13 @@
     renderUser();
     startNewSession();
     loadSessions();
+    if (sessionId) openLinkedSession(sessionId);
+  }
+
+  async function openLinkedSession(sessionId) {
+    await selectSession(sessionId);
+    // A freshly copied collection has no chat yet, so phones show its items first.
+    if (state.session && !state.session.messages.length && state.session.items.length) setMobileView('collection');
   }
 
   function renderUser() {
@@ -510,11 +417,12 @@
     els.userName.textContent = name;
     els.userEmail.textContent = user.email || (user.language ? languageLabel(user.language) + ' preferred' : '');
     clearNode(els.userAvatar);
-    const picture = safePath(user.picture || '');
+    const picture = /^https:\/\/[\w-]+\.googleusercontent\.com\//.test(user.picture || '') ? user.picture : '';
     if (picture) {
       const img = document.createElement('img');
       img.src = picture;
       img.alt = '';
+      img.referrerPolicy = 'no-referrer';
       els.userAvatar.appendChild(img);
     } else {
       els.userAvatar.textContent = initials(name);
@@ -569,7 +477,7 @@
     open.type = 'button';
     open.className = 'session-open';
     if (active) open.setAttribute('aria-current', 'true');
-    open.appendChild(make('span', 'session-title', session.title || 'Untitled collection'));
+    open.appendChild(make('span', 'session-title', session.title || 'Untitled collection')).dir = 'auto';
     const count = Number(session.item_count || 0);
     const metaParts = [count + (count === 1 ? ' item' : ' items')];
     const when = formatShortDate(session.updated_at || session.last_message_at || session.created_at);
@@ -590,12 +498,16 @@
     return row;
   }
 
+  function rememberInUrl(id) {
+    window.history.replaceState(window.history.state, '', id ? '/?c=' + encodeURIComponent(id) : '/');
+  }
+
   function startNewSession() {
-    if (state.sending) return;
+    if (state.starting) return;
     state.loadSeq += 1;
     state.currentId = null;
     state.session = null;
-    state.quickReplies = [];
+    rememberInUrl(null);
     setChatStatus('');
     renderSessionList();
     renderMessages();
@@ -608,19 +520,17 @@
   }
 
   async function selectSession(id) {
-    if (!id || state.sending) return;
+    if (!id || state.starting) return;
     const seq = ++state.loadSeq;
     state.currentId = id;
-    state.quickReplies = [];
     renderSessionList();
-    renderQuickReplies();
     setChatStatus('Loading collection…');
     setMobileView('chat');
     try {
       const data = await api('/api/sessions/' + encodeURIComponent(id));
       if (seq !== state.loadSeq) return;
       if (!data.session) throw new Error('Collection was not found.');
-      applySession(normalizeSession(data.session));
+      applySession(data.session);
       setChatStatus('');
       setMobileSidebar(false);
     } catch (err) {
@@ -636,7 +546,8 @@
     rememberSession(normalized);
     state.session = normalized;
     state.currentId = normalized.id;
-    state.quickReplies = [];
+    rememberInUrl(normalized.id);
+    if (normalized.running && !state.runs[normalized.id]) followRun(normalized.id);
     renderSessionList();
     renderMessages();
     renderQuickReplies();
@@ -645,7 +556,8 @@
   }
 
   async function deleteSession(session) {
-    if (!session || !session.id || state.sending) return;
+    if (!session || !session.id) return;
+    if (!window.confirm('Delete “' + (session.title || 'Untitled collection') + '” with its chat and items? This can’t be undone.')) return;
     try {
       await api('/api/sessions/' + encodeURIComponent(session.id), { method: 'DELETE' });
       state.sessions = state.sessions.filter(function (item) { return item.id !== session.id; });
@@ -662,18 +574,8 @@
     const title = String(firstMessage || '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (title) payload.title = title;
     if (state.user && state.user.language && LANG_LABELS[state.user.language]) payload.language = state.user.language;
-    if (state.user && (state.user.gender === 'male' || state.user.gender === 'female')) payload.gender = state.user.gender;
     const created = await api('/api/sessions', { method: 'POST', body: payload });
-    const createdSession = created.session && typeof created.session === 'object' ? created.session : null;
-    if (!createdSession || !createdSession.id) throw new Error('The server did not return a new collection.');
-    let full = createdSession;
-    try {
-      const detail = await api('/api/sessions/' + encodeURIComponent(createdSession.id));
-      if (detail.session) full = detail.session;
-    } catch (err) {
-      if (err.status === 401) throw err;
-    }
-    applySession(normalizeSession(full));
+    applySession(created.session);
     return state.session;
   }
 
@@ -684,234 +586,358 @@
     els.chatStatus.classList.toggle('error', Boolean(isError));
   }
 
+  function nearBottom() {
+    const box = els.chatMessages;
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  }
+
   function scrollChatToBottom() {
     window.requestAnimationFrame(function () {
       els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
     });
   }
 
+  function currentRun() {
+    return state.currentId ? state.runs[state.currentId] : null;
+  }
+
   function updateSendState() {
-    const busy = state.sending;
-    els.chatSend.disabled = busy || !els.chatInput.value.trim();
-    els.chatSend.textContent = busy ? 'Thinking…' : 'Send';
-    els.chatForm.setAttribute('aria-busy', busy ? 'true' : 'false');
-    els.chatMessages.setAttribute('aria-busy', busy ? 'true' : 'false');
+    const run = currentRun();
+    els.chatSend.hidden = Boolean(run);
+    els.chatSend.disabled = state.starting || !els.chatInput.value.trim();
+    els.chatStop.hidden = !run;
+    els.chatStop.disabled = Boolean(run && run.stopping);
+    els.chatStop.textContent = run && run.stopping ? 'Stopping…' : 'Stop';
+    els.chatInput.style.height = 'auto';
+    els.chatInput.style.height = Math.min(els.chatInput.scrollHeight, 180) + 'px';
   }
 
   function renderMessages() {
     const container = els.chatMessages;
     clearNode(container);
-    const messages = state.session && Array.isArray(state.session.messages) ? state.session.messages : [];
-    if (!messages.length && !state.sending) {
+    const messages = state.session ? state.session.messages : [];
+    const run = currentRun();
+    if (!messages.length && !run) {
       container.appendChild(renderWelcome());
-      scrollChatToBottom();
       return;
     }
-    for (const message of messages) {
-      if (!message) continue;
-      const role = message.role === 'user' ? 'user' : (message.role === 'tool' ? 'tool' : 'assistant');
-      if (role === 'tool') {
-        container.appendChild(renderToolRow(message));
-        continue;
-      }
-      const row = make('div', 'message ' + role);
-      row.appendChild(make('div', 'message-meta', role === 'user' ? 'You' : 'Assistant'));
-      const bubble = make('div', 'bubble');
-      const content = typeof message.content === 'string' ? message.content : (message.content === null || message.content === undefined ? '' : String(message.content));
-      if (content) bubble.appendChild(make('div', 'bubble-text', content));
-      const chips = Array.isArray(message.tool_events) && message.tool_events.length ? renderToolChips(message.tool_events) : null;
-      if (chips) bubble.appendChild(chips);
-      if (!content && !chips) bubble.appendChild(make('div', 'bubble-text', '(No message text)'));
-      const time = formatTimestamp(message.created_at);
-      if (time) bubble.appendChild(make('div', 'message-time', time));
-      row.appendChild(bubble);
-      container.appendChild(row);
+    for (const message of messages) container.appendChild(renderMessage(message));
+    if (run) {
+      run.view = null;
+      container.appendChild(renderRun(run));
     }
-    if (state.sending) container.appendChild(renderTyping());
     scrollChatToBottom();
+  }
+
+  function messageShell(role) {
+    const row = make('div', 'message ' + role);
+    row.appendChild(make('span', 'sr-only', role === 'user' ? 'You said' : 'Assistant'));
+    return row;
+  }
+
+  function renderMessage(message) {
+    const role = message.role === 'user' ? 'user' : 'assistant';
+    const row = messageShell(role);
+    if (role === 'user') {
+      const bubble = setLang(row.appendChild(make('div', 'bubble', message.content)), message.content);
+      bubble.dir = 'auto';
+      return row;
+    }
+    // Entries without a label come from older chats and have nothing readable to show.
+    const steps = (message.tool_events || []).filter(function (e) { return e.type && (e.label || e.text); });
+    if (steps.length) {
+      const work = row.appendChild(make('details', 'activity'));
+      const failed = steps.some(function (s) { return s.type === 'tool' && !s.ok; });
+      const actions = steps.filter(function (s) { return s.type === 'tool'; }).length;
+      work.appendChild(make('summary', '', (actions ? 'Took ' + actions + (actions === 1 ? ' step' : ' steps') : 'Thought it through') + (failed ? ', some failed' : '')));
+      const list = work.appendChild(make('ol', 'steps'));
+      for (const step of steps) list.appendChild(renderStep(step));
+    }
+    row.appendChild(make('div', 'reply')).appendChild(renderMarkdown(message.content));
+    const wantsShare = steps.some(function (s) { return s.action === 'share'; });
+    if (wantsShare && state.session && !state.session.is_public) {
+      const share = row.appendChild(make('button', 'btn primary small share-confirm', 'Create share link'));
+      share.type = 'button';
+      share.addEventListener('click', async function () {
+        await setSharing(true, share);
+        if (state.session && state.session.is_public) {
+          share.remove();
+          if (els.shareBox.hidden) toggleShareBox();
+          setMobileView('collection');
+        }
+      });
+    }
+    const time = formatTimestamp(message.created_at);
+    if (time) row.appendChild(make('div', 'message-time', time));
+    return row;
   }
 
   function renderWelcome() {
     const box = make('div', 'chat-welcome');
-    const mark = make('div', 'welcome-mark', 'M');
-    mark.setAttribute('aria-hidden', 'true');
-    box.appendChild(mark);
-    const user = state.user || {};
-    const firstName = user.name ? String(user.name).trim().split(/\s+/)[0] : '';
-    box.appendChild(make('h2', '', firstName ? 'Assalamu alaikum, ' + firstName : 'Assalamu alaikum'));
-    box.appendChild(make('p', '', 'I can search the library, explain books, collect excerpts, and turn your collection into audio, video, PDF, or EPUB study artifacts. Pick a suggestion below or describe what you need.'));
-    box.appendChild(make('p', 'welcome-hint', 'Your first message creates a collection. Rename it inline from the collection panel at any time.'));
+    const name = state.user && state.user.name ? String(state.user.name).trim().split(/\s+/)[0] : '';
+    box.appendChild(make('h2', '', name ? 'Assalamu alaikum, ' + name : 'Assalamu alaikum'));
+    box.appendChild(make('p', '', 'Tell me what you’d like to study. I’ll search the library, open the books, and build a collection you can read, listen to, and share.'));
     return box;
-  }
-
-  function renderToolChips(events) {
-    const wrap = make('div', 'tool-chips');
-    let added = 0;
-    for (const ev of events) {
-      if (!ev) continue;
-      const label = toolEventLabel(ev);
-      if (!label) continue;
-      const isReader = ev && typeof ev === 'object' && firstText(ev.kind, ev.type) === 'reader' && ev.book_id && ev.lang;
-      if (isReader) {
-        const btn = make('button', 'tool-chip tool-chip-action', label);
-        btn.type = 'button';
-        btn.addEventListener('click', function () {
-          openReader(String(ev.lang), String(ev.book_id), Math.max(1, parseInt(ev.page, 10) || 1));
-        });
-        wrap.appendChild(btn);
-      } else {
-        wrap.appendChild(make('span', 'tool-chip', label));
-      }
-      added += 1;
-    }
-    return added ? wrap : null;
-  }
-
-  function renderToolRow(message) {
-    const row = make('div', 'message tool');
-    const content = typeof message.content === 'string' && message.content.trim() ? message.content.trim() : toolEventLabel(message);
-    if (content) row.appendChild(make('span', 'tool-chip', content));
-    return row;
-  }
-
-  function renderTyping() {
-    const row = make('div', 'message assistant typing');
-    row.appendChild(make('div', 'message-meta', 'Assistant'));
-    const bubble = make('div', 'bubble typing-bubble');
-    const dots = make('span', 'typing-dots');
-    dots.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 3; i += 1) dots.appendChild(make('span', 'dot'));
-    bubble.appendChild(dots);
-    bubble.appendChild(make('span', 'sr-only', 'Thinking…'));
-    row.appendChild(bubble);
-    return row;
-  }
-
-  function normalizeQuickReplies(raw) {
-    if (!Array.isArray(raw)) return [];
-    const out = [];
-    for (const item of raw) {
-      if (typeof item === 'string') {
-        const text = item.trim();
-        if (text) out.push({ label: text, send: text });
-        continue;
-      }
-      if (!item || typeof item !== 'object') continue;
-      const label = firstText(item.label, item.text, item.title, item.prompt, item.message);
-      if (!label) continue;
-      const kind = firstText(item.kind, item.type, item.action);
-      if (kind === 'reader' && item.book_id && item.lang) {
-        out.push({
-          label: label,
-          reader: { lang: String(item.lang), bookId: String(item.book_id), page: Math.max(1, parseInt(item.page, 10) || 1) }
-        });
-      } else {
-        out.push({ label: label, send: firstText(item.prompt, item.message, item.text) || label });
-      }
-    }
-    return out;
   }
 
   function renderQuickReplies() {
     const wrap = els.quickReplies;
     clearNode(wrap);
-    const messages = state.session && Array.isArray(state.session.messages) ? state.session.messages : [];
-    let chips = [];
-    if (state.quickReplies.length) {
-      chips = state.quickReplies;
-    } else if (!messages.length && !state.sending) {
-      chips = DEFAULT_PROMPTS.map(function (text) { return { label: text, send: text }; });
+    const session = state.session;
+    let prompts = [];
+    if (!currentRun() && !state.starting) {
+      if (!session || !session.messages.length) prompts = DEFAULT_PROMPTS;
+      else if (session.items.length) prompts = FOLLOW_UPS;
     }
-    if (!chips.length) {
-      wrap.hidden = true;
-      return;
-    }
-    wrap.hidden = false;
-    for (const chip of chips) {
-      const btn = make('button', 'chip', chip.label);
+    wrap.hidden = !prompts.length;
+    for (const text of prompts) {
+      const btn = wrap.appendChild(make('button', 'chip', text));
       btn.type = 'button';
-      btn.addEventListener('click', function () {
-        if (state.sending) return;
-        if (chip.reader) {
-          openReader(chip.reader.lang, chip.reader.bookId, chip.reader.page);
-          return;
+      btn.addEventListener('click', function () { sendMessage(text); });
+    }
+  }
+
+  /* ---------- Live agent run ---------- */
+
+  function newRun(sessionId, label) {
+    const run = { sessionId: sessionId, label: label, steps: [], text: '', startedAt: Date.now(), view: null, stopping: false };
+    state.runs[sessionId] = run;
+    run.timer = window.setInterval(function () { paintHead(run); }, 1000);
+    return run;
+  }
+
+  function endRun(run) {
+    window.clearInterval(run.timer);
+    if (state.runs[run.sessionId] === run) delete state.runs[run.sessionId];
+  }
+
+  function renderRun(run) {
+    const row = messageShell('assistant');
+    row.classList.add('live');
+    const work = row.appendChild(make('div', 'activity live'));
+    const head = work.appendChild(make('div', 'activity-head'));
+    head.appendChild(make('span', 'spinner')).setAttribute('aria-hidden', 'true');
+    const label = head.appendChild(make('span', 'activity-label'));
+    const time = head.appendChild(make('span', 'activity-time'));
+    const list = work.appendChild(make('ol', 'steps'));
+    const reply = row.appendChild(make('div', 'reply'));
+    run.view = { row: row, label: label, time: time, list: list, reply: reply, painted: '' };
+    for (const step of run.steps) step.dirty = true;
+    paintRun(run);
+    return row;
+  }
+
+  function paintHead(run) {
+    if (!run.view) return;
+    if (run.view.label.textContent !== run.label) run.view.label.textContent = run.label;
+    const seconds = Math.round((Date.now() - run.startedAt) / 1000);
+    run.view.time.textContent = seconds >= 3 ? seconds + 's' : '';
+  }
+
+  function paintRun(run) {
+    const view = run.view;
+    if (!view) return;
+    paintHead(run);
+    run.steps.forEach(function (step, i) {
+      if (!step.dirty) return;
+      step.dirty = false;
+      const node = renderStep(step);
+      if (view.list.children[i]) view.list.children[i].replaceWith(node); else view.list.appendChild(node);
+      const thought = node.querySelector('.thought');
+      if (thought) thought.scrollTop = thought.scrollHeight;
+    });
+    if (view.painted !== run.text) {
+      view.painted = run.text;
+      view.reply.replaceChildren(renderMarkdown(run.text));
+    }
+  }
+
+  function schedulePaint(run) {
+    if (run.frame) return;
+    run.frame = window.requestAnimationFrame(function () {
+      run.frame = 0;
+      if (state.runs[run.sessionId] !== run || state.currentId !== run.sessionId) return;
+      const follow = nearBottom();
+      paintRun(run);
+      if (follow) els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+    });
+  }
+
+  function renderStep(step) {
+    if (step.type === 'reasoning') {
+      const item = make('li', 'step reasoning');
+      item.appendChild(make('div', 'thought', step.text)).dir = 'auto';
+      return item;
+    }
+    if (step.type === 'error') return make('li', 'step failed', step.text);
+    const item = make('li', 'step tool' + (step.running ? ' running' : step.ok ? ' done' : ' failed'));
+    item.appendChild(make('span', 'step-label', step.label)).dir = 'auto';
+    const detail = step.running ? step.progress : step.detail;
+    if (detail) item.appendChild(make('span', 'step-detail', detail)).dir = 'auto';
+    if (step.links && step.links.length) {
+      const links = item.appendChild(make('div', 'step-links'));
+      for (const link of step.links) {
+        const a = links.appendChild(make('a', '', link.title));
+        a.href = link.url;
+        a.dir = 'auto';
+      }
+    }
+    return item;
+  }
+
+  function onRunEvent(run, ev) {
+    const last = run.steps[run.steps.length - 1];
+    const step = ev.id ? run.steps.find(function (s) { return s.id === ev.id; }) : null;
+    switch (ev.type) {
+      case 'thinking':
+        run.label = 'Thinking';
+        break;
+      case 'reasoning':
+        if (last && last.type === 'reasoning') { last.text += ev.delta; last.dirty = true; }
+        else run.steps.push({ type: 'reasoning', text: ev.delta, dirty: true });
+        break;
+      case 'text':
+        run.label = 'Writing';
+        run.text += ev.delta;
+        break;
+      case 'text_break':
+        run.text += '\n\n';
+        break;
+      case 'tool_start':
+        run.label = ev.label;
+        run.steps.push({ type: 'tool', id: ev.id, label: ev.label, running: true, dirty: true });
+        break;
+      case 'tool_progress':
+        if (step) Object.assign(step, { progress: ev.text, dirty: true });
+        break;
+      case 'tool_end':
+        if (step) Object.assign(step, ev, { type: 'tool', running: false, dirty: true });
+        run.label = 'Thinking';
+        break;
+      case 'collection':
+        if (state.currentId === run.sessionId) {
+          state.session = Object.assign({}, state.session, ev.session, { messages: state.session.messages });
+          renderCollection();
         }
-        const text = chip.send || chip.label;
-        els.chatInput.value = text;
-        updateSendState();
-        sendMessage(text);
-      });
-      wrap.appendChild(btn);
+        rememberSession(ev.session);
+        renderSessionList();
+        break;
+      case 'done':
+        run.finished = true;
+        endRun(run);
+        if (state.currentId === run.sessionId) applySession(ev.session);
+        else { rememberSession(ev.session); renderSessionList(); }
+        return;
+      case 'error':
+        run.finished = true;
+        run.error = ev.message;
+        return;
+      default:
+        return;
+    }
+    schedulePaint(run);
+  }
+
+  async function readEvents(body, onEvent) {
+    const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      buffer += chunk.value;
+      let end;
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (line.indexOf('data: ') === 0) onEvent(JSON.parse(line.slice(6)));
+      }
     }
   }
 
   async function sendMessage(rawText) {
     const message = String(rawText || '').trim();
-    if (!message || state.sending || !state.authenticated) return;
+    if (!message || !state.authenticated || state.starting || currentRun()) return;
     els.chatInput.value = '';
-    state.sending = true;
-    state.quickReplies = [];
-    setChatStatus('Thinking through your request…');
-    renderQuickReplies();
+    setChatStatus('');
+    state.starting = true;
     updateSendState();
-    renderMessages();
+    let run = null;
+    let accepted = false;
     try {
       const session = await ensureSession(message);
-      const optimistic = {
-        id: 'pending-' + Date.now(),
-        role: 'user',
-        content: message,
-        created_at: Date.now() / 1000
-      };
-      session.messages = (session.messages || []).concat([optimistic]);
-      renderMessages();
-      const payload = { message: message };
-      const lang = session.language || (state.user && state.user.language);
-      if (lang) payload.language = lang;
-      const data = await api('/api/sessions/' + encodeURIComponent(session.id) + '/messages', {
-        method: 'POST',
-        body: payload
-      });
-      const serverSession = data.session && typeof data.session === 'object' ? data.session : null;
-      if (!serverSession) throw new Error('The server did not return the updated collection.');
-      const merged = mergeSessionFields(state.session, serverSession);
-      if (!Array.isArray(serverSession.messages) || !serverSession.messages.length) {
-        const base = (state.session && Array.isArray(state.session.messages) ? state.session.messages : []).filter(function (m) { return !isPending(m); });
-        base.push({
-          id: 'reply-' + Date.now(),
-          role: 'assistant',
-          content: typeof data.reply === 'string' ? data.reply : '',
-          tool_events: Array.isArray(data.tool_events) ? data.tool_events : [],
-          created_at: Date.now() / 1000
-        });
-        merged.messages = base;
-      }
-      state.sending = false;
-      state.session = merged;
-      state.currentId = merged.id;
-      rememberSession(merged);
-      state.quickReplies = normalizeQuickReplies(data.quick_replies);
-      renderSessionList();
-      renderCollection();
+      session.messages.push({ role: 'user', content: message, created_at: Date.now() / 1000 });
+      run = newRun(session.id, 'Thinking');
+      state.starting = false;
       renderMessages();
       renderQuickReplies();
-      setChatStatus('');
-      setMobileView('chat');
-    } catch (err) {
-      if (state.session && Array.isArray(state.session.messages)) {
-        state.session.messages = state.session.messages.filter(function (m) { return !isPending(m); });
-      }
-      state.sending = false;
-      renderMessages();
-      renderQuickReplies();
-      if (err.status !== 401) {
-        setChatStatus('Could not send message: ' + (err.message || 'Please try again.'), true);
-        if (!els.chatInput.value.trim()) els.chatInput.value = message;
-      }
-    } finally {
-      state.sending = false;
       updateSendState();
-      if (state.authenticated) els.chatInput.focus();
+      const res = await fetch('/api/sessions/' + encodeURIComponent(session.id) + '/messages', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: message })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(function () { return {}; });
+        throw Object.assign(new Error(data.error || 'The message could not be sent.'), { status: res.status });
+      }
+      accepted = true;
+      await readEvents(res.body, function (ev) { onRunEvent(run, ev); });
+      if (run.error) setChatStatus(run.error, true);
+      if (!run.finished || run.error) await catchUp(run);
+    } catch (err) {
+      if (run && accepted) {
+        // The connection dropped, but the server finishes the turn on its own.
+        await catchUp(run);
+        return;
+      }
+      if (run) endRun(run);
+      if (err.status === 401) { showAuthGate(state.configured); return; }
+      if (state.session && run && state.session.id === run.sessionId) state.session.messages.pop();
+      if (!els.chatInput.value.trim()) els.chatInput.value = message;
+      setChatStatus(err.message, true);
+      renderMessages();
+      renderQuickReplies();
+    } finally {
+      state.starting = false;
+      updateSendState();
+    }
+  }
+
+  /* Wait for a turn whose live stream this page no longer has. */
+  async function catchUp(run) {
+    run.label = 'Still working';
+    paintHead(run);
+    for (;;) {
+      try {
+        const data = await api('/api/sessions/' + encodeURIComponent(run.sessionId));
+        if (!data.session.running) {
+          endRun(run);
+          if (state.currentId === run.sessionId) applySession(data.session);
+          return;
+        }
+      } catch (err) {
+        if (err.status) { endRun(run); return; }
+      }
+      await new Promise(function (resolve) { window.setTimeout(resolve, 2500); });
+    }
+  }
+
+  function followRun(sessionId) {
+    catchUp(newRun(sessionId, 'Still working'));
+  }
+
+  async function stopRun() {
+    const run = currentRun();
+    if (!run || run.stopping) return;
+    run.stopping = true;
+    updateSendState();
+    try {
+      await api('/api/sessions/' + encodeURIComponent(run.sessionId) + '/cancel', { method: 'POST' });
+    } catch (err) {
+      run.stopping = false;
+      updateSendState();
+      setChatStatus('Could not stop: ' + err.message, true);
     }
   }
 
@@ -924,10 +950,15 @@
     els.collectionTitle.setAttribute('spellcheck', 'false');
     els.collectionTitle.setAttribute('data-placeholder', hasSession ? 'Untitled collection' : 'New collection');
     els.collectionTitle.textContent = hasSession ? (session.title || '') : '';
+    els.collectionTitle.removeAttribute('lang');
+    setLang(els.collectionTitle, els.collectionTitle.textContent);
     els.collectionSummary.textContent = hasSession
-      ? (session.summary && session.summary.trim() ? session.summary : 'No summary yet. Ask the assistant to describe or organize this collection.')
-      : 'Start chatting to shape a collection. Books, excerpts, notes, and generated audio or documents will appear here.';
+      ? (session.summary || '')
+      : 'Books, passages and files you gather in the chat appear here.';
+    els.collectionSummary.removeAttribute('lang');
+    setLang(els.collectionSummary, els.collectionSummary.textContent);
     renderShare(session);
+    els.collectionItems.closest('.collection-scroll').hidden = !session;
     renderItems(session);
     renderArtifacts(session);
     els.itemCount.textContent = String(session && Array.isArray(session.items) ? session.items.length : 0);
@@ -936,68 +967,68 @@
   }
 
   function renderShare(session) {
-    const shareOn = Boolean(session && session.is_public);
-    els.shareBtn.textContent = shareOn ? 'Sharing on' : 'Share';
-    els.shareBtn.setAttribute('aria-pressed', shareOn ? 'true' : 'false');
-    els.shareBtn.setAttribute('aria-label', shareOn ? 'Disable public sharing' : 'Enable public sharing');
+    const on = Boolean(session && session.is_public);
     els.shareBtn.disabled = !session;
-    const path = shareOn && session ? safePath(session.public_url || '') : null;
-    if (path) {
-      const absolute = absoluteFromPath(path);
-      els.shareUrl.href = path;
-      els.shareUrl.textContent = absolute || path;
-      els.shareUrl.hidden = false;
-      els.shareLinkRow.hidden = false;
-      els.copyShareBtn.hidden = false;
-    } else {
-      els.shareUrl.removeAttribute('href');
-      els.shareUrl.textContent = '';
-      els.shareUrl.hidden = true;
-      els.shareLinkRow.hidden = true;
-      els.copyShareBtn.hidden = true;
+    els.shareBtn.textContent = on ? 'Shared' : 'Share';
+    els.shareBtn.classList.toggle('active', on);
+    if (!session) els.shareBox.hidden = true;
+    els.shareBtn.setAttribute('aria-expanded', String(!els.shareBox.hidden));
+    const box = els.shareBox;
+    clearNode(box);
+    if (!session) return;
+    const button = function (label, className, action) {
+      const node = make('button', 'btn small ' + className, label);
+      node.type = 'button';
+      node.addEventListener('click', function () { action(node); });
+      return node;
+    };
+    if (!on) {
+      box.appendChild(make('p', '', 'Create a link anyone can open without signing in. They’ll see your name, the title and description, every item with its notes, and the files. Your chat stays private.'));
+      box.appendChild(button('Create share link', 'primary', function (node) { setSharing(true, node); }));
+      return;
     }
+    const url = window.location.origin + session.public_url;
+    const field = box.appendChild(make('input', 'share-field'));
+    field.readOnly = true;
+    field.value = url;
+    field.setAttribute('aria-label', 'Share link');
+    field.addEventListener('focus', function () { field.select(); });
+    const actions = box.appendChild(make('div', 'share-buttons'));
+    actions.appendChild(button('Copy link', 'primary', async function (node) {
+      node.textContent = await copyText(url) ? 'Copied' : 'Select the link to copy';
+      window.setTimeout(function () { node.textContent = 'Copy link'; }, 1800);
+    }));
+    const open = actions.appendChild(make('a', 'btn ghost small', 'View page'));
+    open.href = session.public_url;
+    open.target = '_blank';
+    open.rel = 'noopener';
+    if (navigator.share) {
+      actions.appendChild(button('Send…', 'ghost', function () {
+        navigator.share({ title: session.title, url: url }).catch(function () {});
+      }));
+    }
+    actions.appendChild(button('Stop sharing', 'ghost danger', function (node) { setSharing(false, node); }));
+    box.appendChild(make('p', 'share-hint', 'New items show up on the shared page right away. Stopping retires this link for good.'));
   }
 
-  async function toggleShare() {
+  async function setSharing(on, node) {
     const session = state.session;
-    if (!session || !session.id || els.shareBtn.disabled) return;
-    const target = !session.is_public;
-    els.shareBtn.disabled = true;
+    node.disabled = true;
     try {
-      const data = await api('/api/sessions/' + encodeURIComponent(session.id), {
-        method: 'PATCH',
-        body: { is_public: target }
-      });
-      const incoming = data.session && typeof data.session === 'object' ? data.session : {};
-      const next = mergeSessionFields(state.session, incoming);
-      next.is_public = typeof incoming.is_public === 'boolean' ? incoming.is_public : target;
-      if (!next.is_public) next.public_url = '';
-      else if (incoming.public_url) next.public_url = incoming.public_url;
-      state.session = next;
-      rememberSession(next);
-      renderSessionList();
-      renderShare(next);
-      if (next.is_public && !safePath(next.public_url || '')) {
-        setChatStatus('Sharing is on, but the server did not return a share link. Reload the collection to refresh it.', true);
-      }
+      const data = await api('/api/sessions/' + encodeURIComponent(session.id), { method: 'PATCH', body: { is_public: on } });
+      if (state.currentId !== session.id) return;
+      state.session = mergeSessionFields(state.session, data.session);
+      rememberSession(state.session);
+      renderShare(state.session);
     } catch (err) {
-      if (err.status !== 401) setChatStatus('Could not update sharing: ' + err.message, true);
-    } finally {
-      if (state.session) els.shareBtn.disabled = false;
+      node.disabled = false;
+      setChatStatus('Could not update sharing: ' + err.message, true);
     }
   }
 
-  async function copyShare() {
-    const session = state.session;
-    if (!session || !session.is_public) return;
-    const path = safePath(session.public_url || '');
-    const text = path ? (absoluteFromPath(path) || path) : '';
-    if (!text) return;
-    const ok = await copyText(text);
-    els.copyShareBtn.textContent = ok ? 'Copied' : 'Copy failed';
-    window.setTimeout(function () {
-      els.copyShareBtn.textContent = 'Copy share URL';
-    }, 1600);
+  function toggleShareBox() {
+    els.shareBox.hidden = !els.shareBox.hidden;
+    els.shareBtn.setAttribute('aria-expanded', String(!els.shareBox.hidden));
   }
 
   function titleKeydown(ev) {
@@ -1077,9 +1108,7 @@
     clearNode(wrap);
     const items = session && Array.isArray(session.items) ? session.items : [];
     if (!items.length) {
-      wrap.appendChild(make('div', 'empty-state', session
-        ? 'No items yet. Ask the assistant to add books, excerpts, or notes.'
-        : 'Books, excerpts, and notes added during your chat will appear here.'));
+      wrap.appendChild(make('div', 'empty-state', 'No items yet. Ask the assistant to add books, excerpts, or notes.'));
       return;
     }
     for (const item of items) {
@@ -1088,59 +1117,58 @@
   }
 
   function renderItem(item) {
-    const kind = ITEM_KINDS.indexOf(item.kind) !== -1 ? item.kind : 'book';
-    const card = make('article', 'collection-item kind-' + kind);
-    const head = make('div', 'item-head');
-    head.appendChild(make('span', 'badge kind-badge', KIND_LABELS[kind] || 'Book'));
-    if (item.id !== undefined && item.id !== null) {
-      const remove = make('button', 'link-btn item-remove', 'Remove');
-      remove.type = 'button';
-      remove.setAttribute('aria-label', 'Remove ' + (item.title || KIND_LABELS[kind] || 'item') + ' from collection');
-      remove.addEventListener('click', function () { removeItem(item.id); });
-      head.appendChild(remove);
+    const card = make('article', 'collection-item kind-' + item.kind);
+    if (item.cover_url) {
+      const cover = card.appendChild(make('a', 'item-cover'));
+      cover.href = item.read_url;
+      cover.tabIndex = -1;
+      cover.setAttribute('aria-hidden', 'true');
+      const img = cover.appendChild(make('img'));
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = item.cover_url;
+      img.addEventListener('error', function () { cover.remove(); });
     }
-    card.appendChild(head);
+    const body = card.appendChild(make('div', 'item-main'));
+    const name = item.title || KIND_LABELS[item.kind] || 'Untitled';
+    const title = setLang(body.appendChild(make('h4', 'item-title')), name, item.lang);
+    title.dir = 'auto';
+    if (item.read_url) title.appendChild(make('a', '', name)).href = item.read_url;
+    else title.textContent = name;
 
-    const titleText = item.title || item.book_id || (kind === 'note' ? 'Note' : 'Untitled');
-    const title = make('h4', 'item-title', titleText);
-    if (item.lang) {
-      title.lang = item.lang;
-      title.dir = directionFor(item.lang);
-    }
-    card.appendChild(title);
-
-    const metaParts = [];
-    if (item.author) metaParts.push(item.author);
-    if (item.lang) metaParts.push(languageLabel(item.lang));
+    const meta = [];
+    if (item.author) meta.push(item.author);
+    meta.push(languageLabel(item.lang));
     if (item.page_start) {
-      const start = Number(item.page_start);
-      const end = item.page_end ? Number(item.page_end) : start;
-      metaParts.push(end > start ? 'Pages ' + start + '–' + end : 'Page ' + start);
+      const end = item.page_end || item.page_start;
+      meta.push(end > item.page_start ? 'Pages ' + item.page_start + '–' + end : 'Page ' + item.page_start);
     }
-    if (metaParts.length) card.appendChild(make('p', 'item-meta', metaParts.join(' · ')));
+    if (item.book_id && !item.readable) meta.push('Catalog entry only');
+    const details = body.appendChild(make('p', 'item-meta'));
+    meta.forEach(function (part, i) {
+      if (i) details.append(' · ');
+      // Isolate each part so an Arabic name does not reorder the rest of the line.
+      details.appendChild(make('bdi', '', part));
+    });
+    if (item.note) setLang(body.appendChild(make('p', 'item-note', item.note)), item.note).dir = 'auto';
+    if (item.text) {
+      const excerpt = body.appendChild(make('p', 'item-excerpt', item.text.replace(/^\[p\. \d+\]\n/gm, '')));
+      excerpt.lang = item.lang;
+      excerpt.dir = 'auto';
+    }
 
-    const bodyText = kind === 'note' ? (item.note || '') : (item.text || item.note || '');
-    if (bodyText) {
-      const body = make('p', 'item-excerpt', bodyText);
-      if (item.lang && kind !== 'note') {
-        body.lang = item.lang;
-        body.dir = directionFor(item.lang);
-      }
-      card.appendChild(body);
+    const actions = body.appendChild(make('div', 'item-actions'));
+    if (item.read_url) actions.appendChild(make('a', 'link-action', 'Read')).href = item.read_url;
+    if (item.source_url) {
+      const source = actions.appendChild(make('a', 'link-action', 'Source'));
+      source.href = item.source_url;
+      source.target = '_blank';
+      source.rel = 'noopener noreferrer';
     }
-
-    const lang = item.lang || (state.session && state.session.language) || 'ur';
-    if (kind !== 'note' && item.book_id) {
-      const actions = make('div', 'item-actions');
-      const read = make('button', 'btn ghost small item-read', 'Read');
-      read.type = 'button';
-      read.setAttribute('aria-label', 'Read ' + titleText);
-      read.addEventListener('click', function () {
-        openReader(lang, item.book_id, Math.max(1, parseInt(item.page_start, 10) || 1));
-      });
-      actions.appendChild(read);
-      card.appendChild(actions);
-    }
+    const remove = actions.appendChild(make('button', 'link-btn', 'Remove'));
+    remove.type = 'button';
+    remove.setAttribute('aria-label', 'Remove ' + name + ' from collection');
+    remove.addEventListener('click', function () { remove.disabled = true; removeItem(item.id); });
     return card;
   }
 
@@ -1183,9 +1211,7 @@
     clearNode(wrap);
     const artifacts = session && Array.isArray(session.artifacts) ? session.artifacts : [];
     if (!artifacts.length) {
-      wrap.appendChild(make('div', 'empty-state', session
-        ? 'No artifacts yet. Ask for an audio summary, PDF, or EPUB of this collection.'
-        : 'Generated audio, video, PDF, and EPUB files will appear here.'));
+      wrap.appendChild(make('div', 'empty-state', 'No artifacts yet. Ask for an audio summary, PDF, or EPUB of this collection.'));
       return;
     }
     for (const artifact of artifacts) {
@@ -1249,188 +1275,40 @@
     return card;
   }
 
-  /* ---------- Reader ---------- */
+  /* ---------- Reader overlay ---------- */
 
-  function openReader(lang, bookId, page) {
-    const id = String(bookId || '').trim();
-    if (!id) return;
-    const safeLang = typeof lang === 'string' && lang.trim() ? lang.trim() : ((state.session && state.session.language) || 'ur');
-    state.reader = {
-      lang: safeLang,
-      bookId: id,
-      page: Math.max(1, parseInt(page, 10) || 1),
-      pageCount: 1,
-      data: null,
-      requestSeq: 0
-    };
-    els.readerBackdrop.hidden = false;
-    els.readerTitle.textContent = 'Loading…';
-    els.readerTitle.removeAttribute('lang');
-    els.readerTitle.removeAttribute('dir');
-    els.readerAuthor.textContent = '';
-    els.readerAuthor.removeAttribute('lang');
-    els.readerAuthor.removeAttribute('dir');
-    els.readerPageTotal.textContent = '';
-    els.readerPageInput.value = String(state.reader.page);
-    els.readerPageInput.removeAttribute('max');
-    els.readerPrev.disabled = true;
-    els.readerNext.disabled = true;
-    els.addExcerptBtn.disabled = true;
-    els.readerAddStatus.textContent = '';
-    els.readerAddStatus.classList.remove('error');
-    els.readerContent.replaceChildren(make('p', 'reader-loading', 'Loading page…'));
-    loadReaderPage(state.reader.page);
+  function openReader(href) {
+    const url = new URL(href, window.location.origin);
+    url.searchParams.set('embed', '1');
+    if (state.currentId) url.searchParams.set('session', state.currentId);
+    // A fresh frame each time keeps the reader out of the back-button history.
+    const frame = make('iframe');
+    frame.title = 'Book reader';
+    frame.src = url.pathname + url.search;
+    els.readerOverlay.replaceChildren(frame);
+    els.readerOverlay.hidden = false;
+    window.history.pushState({ reader: true }, '');
+    frame.focus();
+  }
+
+  function hideReader() {
+    els.readerOverlay.hidden = true;
+    els.readerOverlay.replaceChildren();
   }
 
   function closeReader() {
-    if (!state.reader && els.readerBackdrop.hidden) return;
-    state.reader = null;
-    els.readerBackdrop.hidden = true;
-    clearNode(els.readerContent);
-    els.readerTitle.textContent = '';
-    els.readerAuthor.textContent = '';
-    els.readerPageTotal.textContent = '';
-    els.readerAddStatus.textContent = '';
-    els.readerAddStatus.classList.remove('error');
-    els.readerPrev.disabled = true;
-    els.readerNext.disabled = true;
-    els.addExcerptBtn.disabled = true;
+    if (window.history.state && window.history.state.reader) window.history.back();
+    else hideReader();
   }
 
-  async function loadReaderPage(page) {
-    const reader = state.reader;
-    if (!reader) return;
-    const seq = reader.requestSeq + 1;
-    reader.requestSeq = seq;
-    const target = Math.max(1, parseInt(page, 10) || 1);
-    els.readerContent.replaceChildren(make('p', 'reader-loading', 'Loading page…'));
-    els.readerPrev.disabled = true;
-    els.readerNext.disabled = true;
-    els.addExcerptBtn.disabled = true;
-    els.readerAddStatus.textContent = '';
-    els.readerAddStatus.classList.remove('error');
-    try {
-      const data = await api('/api/reader?lang=' + encodeURIComponent(reader.lang) + '&id=' + encodeURIComponent(reader.bookId) + '&page=' + encodeURIComponent(target));
-      if (state.reader !== reader || reader.requestSeq !== seq) return;
-      reader.data = data;
-      reader.page = Number(data.page) || target;
-      reader.pageCount = Math.max(1, Number(data.page_count) || reader.page);
-      const book = data.book && typeof data.book === 'object' ? data.book : {};
-      const title = book.title || reader.bookId;
-      els.readerTitle.textContent = title;
-      els.readerTitle.lang = reader.lang;
-      els.readerTitle.dir = directionFor(reader.lang);
-      els.readerAuthor.textContent = book.author || '';
-      els.readerAuthor.lang = reader.lang;
-      els.readerAuthor.dir = directionFor(reader.lang);
-      els.readerPageInput.value = String(reader.page);
-      els.readerPageInput.min = '1';
-      els.readerPageInput.max = String(reader.pageCount);
-      els.readerPageTotal.textContent = 'of ' + reader.pageCount.toLocaleString();
-      const hasPrev = data.has_prev !== undefined ? Boolean(data.has_prev) : reader.page > 1;
-      const hasNext = data.has_next !== undefined ? Boolean(data.has_next) : reader.page < reader.pageCount;
-      els.readerPrev.disabled = !hasPrev;
-      els.readerNext.disabled = !hasNext;
-      renderReaderPage(reader, data, book);
-      els.addExcerptBtn.disabled = false;
-    } catch (err) {
-      if (state.reader !== reader || reader.requestSeq !== seq) return;
-      if (err.status === 401) {
-        closeReader();
-        return;
-      }
-      els.readerContent.replaceChildren(make('p', 'reader-error', 'Could not load this page: ' + (err.message || 'Unknown error')));
-    }
-  }
-
-  function renderReaderPage(reader, data, book) {
-    const fragment = document.createDocumentFragment();
-    if (data.image_available) {
-      const img = document.createElement('img');
-      img.className = 'reader-page-image';
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      img.alt = 'Scanned page ' + reader.page + (book.title ? ' of ' + book.title : '');
-      img.src = '/api/page-image?lang=' + encodeURIComponent(reader.lang) + '&id=' + encodeURIComponent(reader.bookId) + '&page=' + encodeURIComponent(reader.page);
-      fragment.appendChild(img);
-    }
-    const text = typeof data.text === 'string' ? data.text : '';
-    const hasText = Boolean(text.trim());
-    if (hasText) {
-      const body = make('div', 'reader-page-text', text);
-      body.lang = reader.lang;
-      body.dir = directionFor(reader.lang);
-      fragment.appendChild(body);
-    }
-    if (!hasText && !data.image_available) {
-      const warning = make('div', 'reader-quality-warning');
-      warning.appendChild(make('strong', '', 'This page has no readable text'));
-      warning.appendChild(make('span', '', 'The extracted text is unavailable or unclear for this page. Try the next or previous page.'));
-      fragment.appendChild(warning);
-    } else if (!hasText && data.image_available) {
-      fragment.appendChild(make('p', 'reader-note', 'No cleaned text is available for this page — use the scanned page image above.'));
-    }
-    els.readerContent.replaceChildren(fragment);
-    els.readerContent.scrollTop = 0;
-    els.readerBackdrop.scrollTop = 0;
-  }
-
-  function goToReaderPage() {
-    const reader = state.reader;
-    if (!reader) return;
-    let page = parseInt(els.readerPageInput.value, 10);
-    if (!Number.isFinite(page)) page = reader.page;
-    page = Math.min(Math.max(page, 1), reader.pageCount || page);
-    els.readerPageInput.value = String(page);
-    if (page !== reader.page) loadReaderPage(page);
-  }
-
-  async function addExcerptFromReader() {
-    const reader = state.reader;
-    if (!reader || !reader.data || els.addExcerptBtn.disabled) return;
-    els.addExcerptBtn.disabled = true;
-    els.readerAddStatus.classList.remove('error');
-    els.readerAddStatus.textContent = 'Adding…';
-    try {
-      const session = await ensureSession('');
-      const book = reader.data.book && typeof reader.data.book === 'object' ? reader.data.book : {};
-      const text = typeof reader.data.text === 'string' ? reader.data.text.slice(0, 2000) : '';
-      const payload = {
-        kind: 'excerpt',
-        lang: reader.lang,
-        book_id: reader.bookId,
-        title: book.title || reader.bookId,
-        author: book.author || '',
-        page_start: reader.page,
-        page_end: reader.page,
-        text: text
-      };
-      const data = await api('/api/sessions/' + encodeURIComponent(session.id) + '/items', {
-        method: 'POST',
-        body: payload
-      });
-      const incoming = data.session && typeof data.session === 'object' ? data.session : {};
-      const next = mergeSessionFields(state.session, incoming);
-      if (!Array.isArray(incoming.items)) {
-        const local = Object.assign({ id: 'local-' + Date.now(), created_at: Date.now() / 1000 }, payload);
-        next.items = (next.items || []).concat([local]);
-      }
-      state.session = next;
-      rememberSession(next);
-      renderSessionList();
-      renderCollection();
-      setMobileView('collection');
-      if (state.reader === reader) {
-        els.readerAddStatus.textContent = 'Added to collection';
-        els.addExcerptBtn.disabled = false;
-      }
-    } catch (err) {
-      if (err.status !== 401 && state.reader === reader) {
-        els.readerAddStatus.textContent = 'Could not add excerpt: ' + (err.message || 'Please try again.');
-        els.readerAddStatus.classList.add('error');
-        els.addExcerptBtn.disabled = false;
-      }
-    }
+  async function refreshCollection(sessionId) {
+    if (sessionId !== state.currentId || state.runs[sessionId]) return;
+    const data = await api('/api/sessions/' + encodeURIComponent(sessionId));
+    if (sessionId !== state.currentId) return;
+    state.session = normalizeSession(data.session);
+    rememberSession(state.session);
+    renderSessionList();
+    renderCollection();
   }
 
   /* ---------- Settings / tokens ---------- */
@@ -1442,14 +1320,12 @@
     els.profileStatus.classList.remove('error');
     els.tokenStatus.textContent = '';
     els.tokenStatus.classList.remove('error');
-    if (state.rawToken) {
-      showRawToken(state.rawToken);
-      state.rawToken = null;
-    } else {
-      hideRawToken();
-    }
+    hideRawToken();
     els.settingsModal.hidden = false;
-    loadTokens();
+    loadTokens().then(function () {
+      // Everyone gets a token the first time they look, ready to paste into an agent.
+      if (state.authenticated && !els.settingsModal.hidden && state.tokens && !state.tokens.length) generateToken();
+    });
   }
 
   function closeSettings() {
@@ -1459,7 +1335,6 @@
     els.tokenStatus.textContent = '';
     els.tokenStatus.classList.remove('error');
     hideRawToken();
-    state.rawToken = null;
   }
 
   function populateProfile() {
@@ -1523,6 +1398,7 @@
       state.tokens = Array.isArray(data.tokens) ? data.tokens : [];
       renderTokens();
     } catch (err) {
+      state.tokens = null;
       if (err.status === 401) return;
       clearNode(els.tokenList);
       els.tokenList.appendChild(make('p', 'token-empty error', 'Could not load tokens: ' + err.message));
@@ -1611,10 +1487,8 @@
 
   function closeAllModals() {
     els.settingsModal.hidden = true;
-    els.readerBackdrop.hidden = true;
-    state.reader = null;
+    hideReader();
     hideRawToken();
-    state.rawToken = null;
     setMobileSidebar(false);
     els.profileStatus.textContent = '';
     els.tokenStatus.textContent = '';
@@ -1665,29 +1539,22 @@
     els.collectionTitle.addEventListener('keydown', titleKeydown);
     els.collectionTitle.addEventListener('blur', saveTitle);
     els.collectionTitle.addEventListener('paste', titlePaste);
-    els.shareBtn.addEventListener('click', toggleShare);
-    els.copyShareBtn.addEventListener('click', copyShare);
+    els.shareBtn.addEventListener('click', toggleShareBox);
+    els.chatStop.addEventListener('click', stopRun);
 
-    els.readerClose.addEventListener('click', closeReader);
-    els.readerBackdrop.addEventListener('click', function (ev) {
-      if (ev.target === els.readerBackdrop) closeReader();
+    document.addEventListener('click', function (ev) {
+      const link = ev.target.closest('a[href]');
+      if (!link || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || link.target === '_blank') return;
+      if (link.origin !== window.location.origin || link.pathname !== '/read') return;
+      ev.preventDefault();
+      openReader(link.href);
     });
-    els.readerPrev.addEventListener('click', function () {
-      const reader = state.reader;
-      if (reader && reader.page > 1) loadReaderPage(reader.page - 1);
+    window.addEventListener('popstate', hideReader);
+    window.addEventListener('message', function (ev) {
+      if (ev.origin !== window.location.origin || !ev.data) return;
+      if (ev.data.type === 'reader-close') closeReader();
+      if (ev.data.type === 'collection-changed') refreshCollection(ev.data.session).catch(function () {});
     });
-    els.readerNext.addEventListener('click', function () {
-      const reader = state.reader;
-      if (reader && reader.pageCount && reader.page < reader.pageCount) loadReaderPage(reader.page + 1);
-    });
-    els.readerPageInput.addEventListener('change', goToReaderPage);
-    els.readerPageInput.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        goToReaderPage();
-      }
-    });
-    els.addExcerptBtn.addEventListener('click', addExcerptFromReader);
 
     els.menuBtn.addEventListener('click', function () { setMobileSidebar(true); });
     els.sidebarBackdrop.addEventListener('click', function () { setMobileSidebar(false); });
@@ -1698,7 +1565,7 @@
       if (ev.key !== 'Escape') return;
       if (!els.settingsModal.hidden) {
         closeSettings();
-      } else if (!els.readerBackdrop.hidden) {
+      } else if (!els.readerOverlay.hidden) {
         closeReader();
       } else if (els.assistantApp.classList.contains('sidebar-open')) {
         setMobileSidebar(false);

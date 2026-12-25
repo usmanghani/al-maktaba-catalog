@@ -1,5 +1,24 @@
 # Endpoint security audit + pipeline throughput estimate (2026-12-25)
 
+## Second pass (2026-12-25, reader/sharing/agent release)
+
+| Area | Finding | Fix |
+|---|---|---|
+| Request desync (critical) | The first fix covered only one response path. 401/302 redirects, OPTIONS, GET with a body and chunked bodies left bytes on a keep-alive connection that the tunnel may reuse for another visitor. Share pages also wrote two responses. | Checked in `end_headers()` for every response; raw-socket tests cover each path. |
+| Sign-in | OAuth state was not bound to the browser; `next` accepted tab characters and could leave the site. | State cookie; `next` limited to printable same-site paths on server and client. |
+| Tokens | A leaked token could create more tokens; a bootstrap token was stored in plain text; an invalid bearer fell back to the cookie. | Token management needs a browser session; column dropped; invalid bearer is 401. |
+| Paid work | `/mcp` and `/a2a` bypassed chat limits; disconnected audio streams were not counted in the budget. | Shared limits, batch cap, budget reserved before the provider is called. |
+| Heavy requests | Unbounded notebook export, unlimited rendering, unlimited shared-page views, per-page PDF downloads that could corrupt the cache. | Page caps, per-user and per-visitor limits (IPv6 by /64), one locked download per PDF, encoder and download caps. |
+| Prompt injection | Text from books or copied collections could make the agent publish a collection. | Titles moved out of the system prompt; publishing from chat needs the user to press a button. |
+| Privacy | Episode JSON exposed server paths; library list exposed storage keys; admin share pages showed the login name; "delete" kept the data; old file links revived on re-sharing. | All removed; delete now removes rows and files; public files are addressed through the current link. |
+| Browser | No CSP or framing protection; wildcard CORS on private endpoints. | CSP without inline scripts, `X-Frame-Options`, `nosniff`, HSTS, referrer policy; CORS only on public and bearer endpoints. |
+
+Dependencies: `pip-audit` reports only CVE-2026-137940 (Pillow `ImageMath`), which this code does not use;
+no fixed release was on PyPI at the time.
+
+Accepted: any account can share any archived book in full; limits are per process and reset on restart;
+the assistant may remove items from the user's own collection without confirmation.
+
 ## Scope
 
 Full build review of HTTP routes (GET/HEAD/POST/PATCH/DELETE/OPTIONS), static files, auth,
@@ -11,7 +30,7 @@ reader/search/download, podcast feeds/audio, service worker caching, reverse pro
 | Area | Finding | Fix |
 |---|---|---|
 | Keep-alive/request smuggling class | Early POST/PATCH errors (401/403/404, disabled dev-login, invalid bearer) responded without reading request bodies; reused HTTP/1.1 connections desynced through the tunnel (`Bad request syntax` / 400/501 observed). | Track `_body_read` per request; if a mutating request has an unread body, send `Connection: close` and close the socket. Verified with invalid-bearer MCP followed by a valid call on the same connection. |
-| Public share leakage | `/api/public/sessions/<slug>` returned raw artifact rows including absolute `file_path` and internal item fields. | Public JSON now projects only safe item fields and public artifact fields (`url=/api/public/artifacts/<id>/content`), no `file_path`. |
+| Public share leakage | `/api/public/sessions/<slug>` returned raw artifact rows including absolute `file_path` and internal item fields. | Public JSON now projects only safe item fields and public artifact fields, no `file_path`. |
 | CSRF/cross-origin | Cookie-authenticated mutations had no explicit Origin check. | Reject mutating requests whose `Origin` host differs from `Host` (browser same-origin preserved; tests cover 403). Cookies are HttpOnly, SameSite=Lax, Secure on HTTPS. |
 | Abuse/limits | No rate limits on admin/dev login, token creation, chat (LLM cost), or general auth attempts. | In-memory per-IP/user sliding-window limits: login 10/5min (dev 20/5min), token create 10/min, chat 20/min; existing JSON body size caps remain (1–2 MiB) and message limit 4000 chars. |
 | Browser cache leakage | Legacy service worker cached arbitrary `/api/*` GET responses in one shared cache (would cache per-user sessions/tokens/artifacts). | `sw.js` v3 caches only an allowlist of public read-only catalog APIs and skips any Request with Authorization; all `/api/sessions`, `/api/auth`, `/api/me`, `/api/tokens`, `/api/artifacts`, `/api/public` bypass cache. |
@@ -42,12 +61,9 @@ isolation, public sharing, token rotation/revoke, MCP/A2A, LLM tool loop), and l
 
 ## Open actions / residual risks
 
-- Google OAuth client ID/secret are not configured on the box yet (`google_configured: false`);
-  admin fallback login is active. Fill `/data/maktaba/secrets/google_oauth.env` and restart.
 - Rate limits are in-process (single service instance); move to a shared store if scaled out.
 - LLM/TTS calls depend on the OpenRouter key balance; per-call usage logging is in place for TTS
-  (`/data/maktaba/tts-usage.jsonl`), LLM tool calls are capped to 7 loop iterations but usage is
-  not yet persisted per user.
+  (`/data/maktaba/tts-usage.jsonl`); LLM usage is limited by message count, not by cost.
 - Daily podcast pre-generation now uses modern OpenRouter TTS with a $1.50/day cap and
   automatic edge-tts fallback when the cap is hit; interactive TTS is streaming/on-demand.
 
