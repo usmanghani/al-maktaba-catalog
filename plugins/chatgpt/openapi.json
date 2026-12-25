@@ -24,10 +24,18 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": {"type": "string"},
-                    "books": {"type": "integer"},
-                    "updated": {"type": "string"},
-                    "built_at": {"type": "string"}
+                    "status": {
+                      "type": "string"
+                    },
+                    "books": {
+                      "type": "integer"
+                    },
+                    "updated": {
+                      "type": "string"
+                    },
+                    "built_at": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -44,7 +52,11 @@
           "200": {
             "description": "Catalog metadata, language counts, and library totals",
             "content": {
-              "application/json": {"schema": {"type": "object"}}
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
             }
           }
         }
@@ -57,7 +69,13 @@
         "responses": {
           "200": {
             "description": "Available languages",
-            "content": {"application/json": {"schema": {"type": "object"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }
@@ -67,12 +85,32 @@
         "operationId": "listFilters",
         "summary": "List filter values and counts for a language",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Filter values for subjects, schools, centuries, and sources",
-            "content": {"application/json": {"schema": {"type": "object"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }
@@ -82,24 +120,155 @@
         "operationId": "searchBooks",
         "summary": "Search catalog books with filters",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "q", "in": "query", "required": false, "schema": {"type": "string"}, "description": "Free-text query (title, author, keywords)"},
-          {"name": "fann", "in": "query", "required": false, "schema": {"type": "string"}, "description": "Subject key, e.g. fiqh, tafsir, hadith, aqaid"},
-          {"name": "maslak", "in": "query", "required": false, "schema": {"type": "string"}},
-          {"name": "century", "in": "query", "required": false, "schema": {"type": "string"}, "description": "Hijri century integer or 'none'"},
-          {"name": "source", "in": "query", "required": false, "schema": {"type": "string"}},
-          {"name": "section", "in": "query", "required": false, "schema": {"type": "string", "enum": ["darsiyat", "makhtutat", "taaruf"]}},
-          {"name": "author", "in": "query", "required": false, "schema": {"type": "string"}},
-          {"name": "sort", "in": "query", "required": false, "schema": {"type": "string", "enum": ["relevance", "downloads", "title", "newest", "oldest", "century"]}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 30}},
-          {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Free-text query (title, author, keywords)"
+          },
+          {
+            "name": "fann",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Subject key, e.g. fiqh, tafsir, hadith, aqaid"
+          },
+          {
+            "name": "maslak",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "century",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Hijri century integer or 'none'"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "darsiyat",
+                "makhtutat",
+                "taaruf"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relevance",
+                "downloads",
+                "title",
+                "newest",
+                "oldest",
+                "century"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 30
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Matching catalog books",
-            "content": {"application/json": {"schema": {"type": "object", "properties": {"total": {"type": "integer"}, "books": {"type": "array", "items": {"type": "object"}}}}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "books": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
-          "400": {"description": "Invalid parameters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "400": {
+            "description": "Invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -108,12 +277,52 @@
         "operationId": "getBook",
         "summary": "Fetch a single catalog book record",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "id", "in": "query", "required": true, "schema": {"type": "string"}, "description": "Catalog book_id"}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Catalog book_id"
+          }
         ],
         "responses": {
-          "200": {"description": "Catalog book record", "content": {"application/json": {"schema": {"type": "object"}}}},
-          "404": {"description": "Book not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Catalog book record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Book not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -122,14 +331,72 @@
         "operationId": "getAuthor",
         "summary": "Get a curated author profile and their books",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "name", "in": "query", "required": true, "schema": {"type": "string"}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100}},
-          {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Author profile and books", "content": {"application/json": {"schema": {"type": "object"}}}},
-          "404": {"description": "Author not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Author profile and books",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Author not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -138,15 +405,64 @@
         "operationId": "listLibraryBooks",
         "summary": "List ingested library books available for online reading",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"]}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Ingested library books",
-            "content": {"application/json": {"schema": {"type": "object", "properties": {"total": {"type": "integer"}, "books": {"type": "array", "items": {"type": "object"}}}}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "books": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
-          "400": {"description": "Invalid parameters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "400": {
+            "description": "Invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -155,16 +471,75 @@
         "operationId": "searchLibrary",
         "summary": "Full-text search across ingested library pages",
         "parameters": [
-          {"name": "q", "in": "query", "required": true, "schema": {"type": "string"}},
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"]}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Search hits with page snippets",
-            "content": {"application/json": {"schema": {"type": "object", "properties": {"query": {"type": "string"}, "total": {"type": "integer"}, "results": {"type": "array", "items": {"type": "object"}}}}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
-          "400": {"description": "Missing or invalid query", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "400": {
+            "description": "Missing or invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -173,13 +548,62 @@
         "operationId": "readLibraryPage",
         "summary": "Read a page of an ingested library book",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "id", "in": "query", "required": true, "schema": {"type": "string"}, "description": "Library book_id"},
-          {"name": "page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "default": 1}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Library book_id"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Page text and navigation metadata", "content": {"application/json": {"schema": {"type": "object"}}}},
-          "404": {"description": "Book or page not available", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Page text and navigation metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Book or page not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -188,15 +612,81 @@
         "operationId": "searchInsideBook",
         "summary": "Search for a phrase inside one library book",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "id", "in": "query", "required": true, "schema": {"type": "string"}, "description": "Library book_id"},
-          {"name": "q", "in": "query", "required": true, "schema": {"type": "string"}},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Library book_id"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Matching pages and snippets", "content": {"application/json": {"schema": {"type": "object"}}}},
-          "400": {"description": "Invalid parameters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "404": {"description": "Book not available", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "Matching pages and snippets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Book not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -206,8 +696,34 @@
         "summary": "Get the deterministic daily reading for a language",
         "description": "Returns a library book/page selection when available, otherwise a catalog record. Voice gender honors the profile cookie when present, else the query parameter, else male.",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "gender", "in": "query", "required": false, "schema": {"type": "string", "enum": ["male", "female"], "default": "male"}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "gender",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "male",
+                "female"
+              ],
+              "default": "male"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -217,22 +733,57 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "date": {"type": "string"},
-                    "lang": {"type": "string"},
-                    "gender": {"type": "string"},
-                    "voice": {"type": "object"},
-                    "book": {"type": ["object", "null"]},
-                    "page": {"type": "integer"},
-                    "text": {"type": "string"},
-                    "attribution": {"type": "string"},
-                    "audio_url": {"type": ["string", "null"]},
-                    "feed_url": {"type": "string"}
+                    "date": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string"
+                    },
+                    "gender": {
+                      "type": "string"
+                    },
+                    "voice": {
+                      "type": "object"
+                    },
+                    "book": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "attribution": {
+                      "type": "string"
+                    },
+                    "audio_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "feed_url": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "400": {"description": "Invalid language", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "400": {
+            "description": "Invalid language",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -242,16 +793,94 @@
         "summary": "Synthesize text or a library page to MP3 speech",
         "description": "Uses either the text query parameter or a library page (book_id + page). The effective voice gender honors the profile cookie when present. Text is limited to 5000 characters.",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "gender", "in": "query", "required": false, "schema": {"type": "string", "enum": ["male", "female"], "default": "male"}},
-          {"name": "text", "in": "query", "required": false, "schema": {"type": "string", "maxLength": 5000}},
-          {"name": "book_id", "in": "query", "required": false, "schema": {"type": "string"}},
-          {"name": "page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "default": 1}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "gender",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "male",
+                "female"
+              ],
+              "default": "male"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 5000
+            }
+          },
+          {
+            "name": "book_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "MP3 audio stream", "content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}}},
-          "400": {"description": "Missing/invalid parameters or text too long", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "500": {"description": "Speech synthesis failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "MP3 audio stream",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing/invalid parameters or text too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Speech synthesis failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -260,11 +889,46 @@
         "operationId": "listPodcastEpisodes",
         "summary": "List generated daily podcast episodes",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"], "default": "ur"}},
-          {"name": "gender", "in": "query", "required": false, "schema": {"type": "string", "enum": ["male", "female"], "default": "male"}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          },
+          {
+            "name": "gender",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "male",
+                "female"
+              ],
+              "default": "male"
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "Episode metadata list", "content": {"application/json": {"schema": {"type": "object"}}}}
+          "200": {
+            "description": "Episode metadata list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -273,22 +937,98 @@
         "operationId": "exportNotebookBundle",
         "summary": "Export library books/pages as a NotebookLM source bundle",
         "parameters": [
-          {"name": "lang", "in": "query", "required": false, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"]}},
-          {"name": "book_id", "in": "query", "required": false, "schema": {"type": "string"}},
-          {"name": "q", "in": "query", "required": false, "schema": {"type": "string"}, "description": "Optional metadata text filter"},
-          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}},
-          {"name": "format", "in": "query", "required": false, "schema": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"}}
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ]
+            }
+          },
+          {
+            "name": "book_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional metadata text filter"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "markdown",
+                "json"
+              ],
+              "default": "markdown"
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "Notebook source bundle",
             "content": {
-              "text/markdown": {"schema": {"type": "string"}},
-              "application/json": {"schema": {"type": "object"}}
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
             }
           },
-          "400": {"description": "Invalid parameters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "404": {"description": "Book not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "400": {
+            "description": "Invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Book not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -297,12 +1037,184 @@
         "operationId": "getPodcastFeed",
         "summary": "Daily podcast RSS feed for a language and voice gender",
         "parameters": [
-          {"name": "lang", "in": "path", "required": true, "schema": {"type": "string", "enum": ["ur", "ar", "en", "hi"]}},
-          {"name": "gender", "in": "path", "required": true, "schema": {"type": "string", "enum": ["male", "female"]}}
+          {
+            "name": "lang",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ]
+            }
+          },
+          {
+            "name": "gender",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "male",
+                "female"
+              ]
+            }
+          }
         ],
         "responses": {
-          "200": {"description": "RSS 2.0 feed", "content": {"application/rss+xml": {"schema": {"type": "string"}}}},
-          "404": {"description": "Unknown language or gender", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "200": {
+            "description": "RSS 2.0 feed",
+            "content": {
+              "application/rss+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown language or gender",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat": {
+      "get": {
+        "summary": "Test/library chat query (GET)",
+        "parameters": [
+          {
+            "name": "message",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ur",
+                "ar",
+                "en",
+                "hi"
+              ],
+              "default": "ur"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chat reply with actions and quick replies"
+          }
+        }
+      },
+      "post": {
+        "summary": "Ask the library guide / agent chat",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "ur",
+                      "ar",
+                      "en",
+                      "hi"
+                    ]
+                  },
+                  "history": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chat reply with actions and quick replies"
+          }
+        }
+      }
+    },
+    "/api/download": {
+      "get": {
+        "summary": "Download book or page range as txt/md/epub/pdf",
+        "parameters": [
+          {
+            "name": "lang",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "txt",
+                "md",
+                "epub",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File download or redirect to PDF"
+          }
         }
       }
     }
@@ -312,8 +1224,12 @@
       "Error": {
         "type": "object",
         "properties": {
-          "error": {"type": "string"},
-          "message": {"type": "string"}
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
         }
       }
     }

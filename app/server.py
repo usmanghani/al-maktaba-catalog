@@ -334,6 +334,18 @@ class CatalogHandler(BaseHTTPRequestHandler):
         if path == "/api/notebook/export":
             self._handle_notebook_export(query)
             return
+        if path == "/api/chat":
+            message = (self._param(query, "message") or self._param(query, "q") or "").strip()
+            if not message:
+                raise ValueError("message is required")
+            if len(message) > 2000:
+                raise ValueError("message must be at most 2000 characters")
+            lang = (self._param(query, "lang") or self._cookie_lang() or "ur").lower()
+            if lang not in SUPPORTED_LANGS:
+                lang = "ur"
+            from maktaba.chat import handle_chat
+            self._json(handle_chat(message, lang, self.catalog, self.library, base_url=self._base_url()))
+            return
         if path == "/api/download":
             self._handle_download(query)
             return
@@ -579,7 +591,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
         body = self._read_json(64 * 1024)
         if not isinstance(body, dict):
             raise ValueError("JSON object required")
-        message = str(body.get("message") or "").strip()
+        message = str(body.get("message") or body.get("q") or "").strip()
         if not message:
             raise ValueError("message is required")
         if len(message) > 2000:
