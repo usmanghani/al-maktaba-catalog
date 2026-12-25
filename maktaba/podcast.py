@@ -11,6 +11,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -378,7 +379,18 @@ def generate_daily_episode(
 
     mp3_path = episode_path(code, normalized_gender, date, base_dir)
     mp3_path.parent.mkdir(parents=True, exist_ok=True)
-    result = tts.synthesize(script, code, normalized_gender, str(mp3_path))
+    result = None
+    last_exc = None
+    for attempt in range(1, 4):
+        try:
+            result = tts.synthesize(script, code, normalized_gender, str(mp3_path))
+            break
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(5 * attempt)
+    if result is None:
+        raise RuntimeError(f"TTS synthesis failed after 3 attempts: {last_exc}")
 
     audio_url = _audio_url(code, normalized_gender, date, base_url)
     feed_url = _feed_url(code, normalized_gender, base_url)

@@ -11,8 +11,8 @@ WorkingDirectory=/data/work/al-maktaba-catalog
 Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/home/ec2-user
 Environment=SKIP_REKHTA=1
-ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/refresh_index.py --repo-dir /data/work/al-maktaba-catalog --catalog-out /data/maktaba/catalog.sqlite --bucket usmanghani-agentfs --profile agentfs-s3
-TimeoutStartSec=7200
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/refresh_index.py --harvest-timeout 10800 --repo-dir /data/work/al-maktaba-catalog --catalog-out /data/maktaba/catalog.sqlite --bucket usmanghani-agentfs --profile agentfs-s3
+TimeoutStartSec=12000
 Nice=10
 Slice=maktaba-ingest.slice
 MemoryHigh=768M
