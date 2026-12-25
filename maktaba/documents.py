@@ -51,7 +51,30 @@ CREATE TABLE IF NOT EXISTS doc_plain (
 CREATE TABLE IF NOT EXISTS transcriptions (created_at REAL NOT NULL, user_id INTEGER NOT NULL);
 """
 
-_LETTER_VARIANTS = str.maketrans("يىكةہھۃ", "ییکهههه")
+
+class _Folding(dict):
+    """Folded form of each character, worked out the first time it is seen."""
+
+    _VARIANTS = str.maketrans("يىكةہھۃ", "ییکهههه")
+
+    def __missing__(self, code: int) -> str:
+        # Hindi vowels are marks too and must stay; the dot below (nukta) is often left out in print.
+        kept = "".join(ch for ch in unicodedata.normalize("NFKD", chr(code)).casefold()
+                       if ch != "\u0640" and (unicodedata.category(ch)[0] != "M" or "\u0900" <= ch <= "\u097f" and ch != "\u093c"))
+        self[code] = kept.translate(self._VARIANTS)
+        return self[code]
+
+
+class _Spacing(dict):
+    """Keeps letters, digits and marks; everything else becomes a space."""
+
+    def __missing__(self, code: int) -> Any:
+        self[code] = code if unicodedata.category(chr(code))[0] in "LNM" else " "
+        return self[code]
+
+
+_FOLDING = _Folding()
+_SPACING = _Spacing()
 _MIRROR = str.maketrans("()[]{}«»", ")(][}{»«")
 BOOK_FIELDS = ("lang", "book_id", "title", "author", "fann", "maslak", "century", "source", "source_page", "content_source")
 ARCHIVE_PDF = re.compile(r"^https?://(?:www\.)?archive\.org/download/([^/?#]+)/([^?#]+)\.pdf$", re.I)
@@ -70,10 +93,12 @@ def public_book(book: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def fold(text: str) -> str:
-    """Case, diacritic and letter-variant insensitive form used for in-book search."""
-    text = unicodedata.normalize("NFKD", text).casefold()
-    text = "".join(ch for ch in text if not unicodedata.category(ch).startswith("M") and ch != "\u0640")
-    return text.translate(_LETTER_VARIANTS)
+    """Case, diacritic and letter-variant insensitive form used for searching."""
+    return text.translate(_FOLDING)
+
+
+def folded_words(text: str) -> List[str]:
+    return fold(text).translate(_SPACING).split()
 
 
 class Documents:
@@ -262,7 +287,7 @@ class Documents:
                 continue
             total += 1
             if len(matches) < limit:
-                matches.append({"page": page, "snippet": _snippet(text, terms)})
+                matches.append({"page": page, "snippet": snippet(text, terms)})
         return {"total": total, "matches": matches, "estimated_total": total}
 
     def _searchable_pages(self, book: Dict[str, Any]) -> List[Tuple[int, str, str]]:
@@ -466,17 +491,26 @@ def _djvu_pages(fh: Any) -> Iterator[Tuple[int, float, float, List[Line]]]:
         el.clear()
 
 
-def _snippet(text: str, terms: List[str], radius: int = 70) -> str:
-    """Context around the first hit, marking matched words with ⟦ ⟧."""
+SNIPPET_WORDS = 24
+
+
+def snippet(text: str, terms: List[str], whole_words: bool = False) -> str:
+    """The stretch of text with the most search words in it, marking them with ⟦ ⟧."""
     words = text.split()
-    hit = next((i for i, w in enumerate(words) if any(t in fold(w) for t in terms)), 0)
-    start, end, size = hit, hit + 1, 0
-    while size < radius * 2 and (start > 0 or end < len(words)):
-        if start > 0:
-            start -= 1
-            size += len(words[start]) + 1
-        if end < len(words):
-            size += len(words[end]) + 1
-            end += 1
-    marked = [f"⟦{w}⟧" if any(t in fold(w) for t in terms) else w for w in words[start:end]]
-    return ("… " if start else "") + " ".join(marked) + (" …" if end < len(words) else "")
+    hits: List[Tuple[int, set]] = []
+    for i, word in enumerate(words):
+        found = set(terms).intersection(folded_words(word)) if whole_words else {t for t in terms if t in fold(word)}
+        if found:
+            hits.append((i, found))
+    first = last = 0
+    most = 0
+    for n, (i, _) in enumerate(hits):
+        near = [(j, found) for j, found in hits[n:n + SNIPPET_WORDS] if j < i + SNIPPET_WORDS]
+        count = len(set().union(*(found for _, found in near)))
+        if count > most:
+            most, first, last = count, i, near[-1][0]
+    start = max(0, min(first - (SNIPPET_WORDS - (last - first)) // 2, len(words) - SNIPPET_WORDS))
+    end = start + SNIPPET_WORDS
+    marked = {i for i, _ in hits}
+    shown = " ".join(f"⟦{w}⟧" if i in marked else w for i, w in enumerate(words[start:end], start))
+    return ("… " if start else "") + shown + (" …" if end < len(words) else "")

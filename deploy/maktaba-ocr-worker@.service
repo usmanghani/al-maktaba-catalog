@@ -1,6 +1,6 @@
 [Unit]
 Description=Al-Maktaba VLM OCR page-image worker %i
-After=network-online.target meilisearch.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

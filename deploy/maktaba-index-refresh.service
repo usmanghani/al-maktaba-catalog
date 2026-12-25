@@ -1,6 +1,6 @@
 [Unit]
 Description=Al-Maktaba daily index refresh (vendored harvest + catalog build)
-After=network-online.target meilisearch.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

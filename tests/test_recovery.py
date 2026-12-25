@@ -340,7 +340,7 @@ class ChunkedOcrTests(unittest.TestCase):
                  mock.patch.object(ocr_worker, "parse_pdf", side_effect=fake_parse), \
                  mock.patch.object(ocr_worker, "aws_upload", return_value=None), \
                  mock.patch.object(ocr_worker, "sync_pages_to_s3", return_value=None), \
-                 mock.patch("maktaba.search.reindex_book_from_con", return_value=None):
+                 mock.patch("maktaba.search.index_book", return_value=None):
                 res = ocr_worker.process_ocr_task(task, cat_con, lib_con, args, work_root, qcon=qcon)
             self.assertTrue(res.startswith("ingested:ocr_chunk:1-25/60"))
             self.assertEqual(lib_con.execute("SELECT page_count FROM library WHERE book_id='book-chunk'").fetchone()[0], 60)
@@ -359,7 +359,7 @@ class ChunkedOcrTests(unittest.TestCase):
                  mock.patch.object(ocr_worker, "parse_pdf", side_effect=fake_parse), \
                  mock.patch.object(ocr_worker, "aws_upload", return_value=None), \
                  mock.patch.object(ocr_worker, "sync_pages_to_s3", return_value=None), \
-                 mock.patch("maktaba.search.reindex_book_from_con", return_value=None):
+                 mock.patch("maktaba.search.index_book", return_value=None):
                 res2 = ocr_worker.process_ocr_task(task2, cat_con, lib_con, args, work_root, qcon=qcon)
             self.assertTrue(res2.startswith("ingested:ocr_chunk:26-50/60"))
             pnos = [r[0] for r in lib_con.execute(

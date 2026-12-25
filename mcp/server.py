@@ -122,7 +122,7 @@ TOOLS = [
     },
     {
         "name": "search_library",
-        "description": "Full-text search inside the ingested library pages (Meilisearch index), returning matching books and snippets.",
+        "description": "Full-text search inside the ingested library pages, returning matching books and snippets.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -728,13 +728,8 @@ def serve(db_path: str, library_path: Optional[str] = None) -> int:
             library = Library(lib_path)
         except Exception:
             library = None
-    search = None
-    try:
-        from maktaba.search import get_search_client
-        search = get_search_client()
-    except Exception:
-        search = None
-    server = McpServer(catalog, library=library, search=search)
+    from maktaba.search import LibrarySearch
+    server = McpServer(catalog, library=library, search=LibrarySearch(lib_path))
     for line in sys.stdin:
         line = line.strip()
         if not line:

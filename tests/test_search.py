@@ -1,7 +1,8 @@
-"""Tests for external search client and standalone VLM page parser (mocked HTTP)."""
+"""Tests for library-wide search and the standalone VLM page parser (mocked HTTP)."""
 
 import json
 import os
+import shutil
 import tempfile
 import threading
 import unittest
@@ -9,41 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from ingest_library import init_library_db
 from maktaba.page_parser import OcrConfigError, check_ocr_config, parse_image
-from maktaba.search import MeilisearchClient
-
-
-class _FakeMeiliHandler(BaseHTTPRequestHandler):
-    requests = []
-
-    def log_message(self, fmt, *args):
-        return
-
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0"))
-        body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-        type(self).requests.append((self.path, body, self.headers.get("Authorization")))
-        if self.path.endswith("/search"):
-            hits = [
-                {"lang": "ur", "book_id": "b1", "title": "Book One", "author": "A", "fann": "fiqh",
-                 "maslak": "x", "century": 13, "source": "archive", "page": 1,
-                 "_formatted": {"text": "⟦نماز⟧ کی اہمیت"}},
-                {"lang": "ur", "book_id": "b1", "title": "Book One", "author": "A", "fann": "fiqh",
-                 "maslak": "x", "century": 13, "source": "archive", "page": 2,
-                 "_formatted": {"text": "دوسرا ⟦نماز⟧"}},
-                {"lang": "ar", "book_id": "b2", "title": "Book Two", "author": "B", "fann": "quran",
-                 "maslak": "y", "century": 10, "source": "archive", "page": 1,
-                 "_formatted": {"text": "⟦نماز⟧"}},
-            ]
-            payload = {"hits": hits, "estimatedTotalHits": 3}
-        else:
-            payload = {"taskUid": 1}
-        data = json.dumps(payload).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+from maktaba.search import LibrarySearch, backfill, index_book, status
 
 
 class _FakeOcrHandler(BaseHTTPRequestHandler):
@@ -66,53 +35,97 @@ class _FakeOcrHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-class ExternalSearchTests(unittest.TestCase):
+class LibrarySearchTests(unittest.TestCase):
     def setUp(self):
-        _FakeMeiliHandler.requests = []
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeMeiliHandler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        self.client = MeilisearchClient(url=self.url, api_key="test-key", index="maktaba_pages")
+        self.tmp = Path(tempfile.mkdtemp(prefix="search-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.db = str(self.tmp / "library.sqlite")
+        self.con = init_library_db(Path(self.db))
+        self.addCleanup(self.con.close)
+        self.search = LibrarySearch(self.db)
 
-    def tearDown(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
+    def store(self, lang, book_id, pages, title="", aligned=1, stamp="1"):
+        """Write a book's text the way ingestion does, without indexing it."""
+        self.con.execute("DELETE FROM library WHERE book_id=?", (book_id,))
+        self.con.execute("DELETE FROM library_pages WHERE book_id=?", (book_id,))
+        self.con.execute(
+            "INSERT INTO library (lang, book_id, title, s3_prefix, original_key, original_size, original_sha256, text_key, "
+            "text_chars, page_count, content_source, ingested_at, page_aligned) VALUES (?,?,?,'','',1,'','',?,?,'pdftotext',?,?)",
+            (lang, book_id, title or book_id, sum(map(len, pages)), len(pages), stamp, aligned))
+        self.con.executemany("INSERT INTO library_pages VALUES (?,?,?,?)",
+                             [(lang, book_id, n, text) for n, text in enumerate(pages, 1)])
+        self.con.commit()
 
-    def test_search_books_groups_pages_and_passes_filter(self):
-        results = self.client.search_books("نماز", lang="ur", limit=10)
-        self.assertEqual([r["book_id"] for r in results], ["b1", "b2"])
-        self.assertIn("⟦", results[0]["snippet"])
-        path, body, auth = _FakeMeiliHandler.requests[0]
-        self.assertEqual(path, "/indexes/maktaba_pages/search")
-        self.assertEqual(auth, "Bearer test-key")
-        self.assertEqual(body["filter"], 'lang = "ur"')
-        self.assertEqual(body["attributesToCrop"], ["text"])
-        self.assertEqual(body["highlightPreTag"], "⟦")
+    def add(self, *args, **kwargs):
+        self.store(*args, **kwargs)
+        return index_book(self.con, args[0], args[1])
 
-    def test_page_numbers_are_only_given_for_aligned_text(self):
-        hits = [{"lang": "ur", "book_id": "old", "page": 7, "content_source": "archive_djvu"},
-                {"lang": "ur", "book_id": "new", "page": 7, "content_source": "archive_djvu", "page_aligned": True},
-                {"lang": "ur", "book_id": "ocr", "page": 7, "content_source": "vlm_ocr"}]
-        with mock.patch.object(self.client, "_request", return_value={"hits": hits}):
-            pages = {r["book_id"]: r["page"] for r in self.client.search_books("x")}
-        self.assertEqual(pages, {"old": None, "new": 7, "ocr": 7})
+    def found(self, query, **kwargs):
+        return [(r["book_id"], r["page"]) for r in self.search.search_books(query, **kwargs)]
 
-    def test_pages_past_the_end_are_removed(self):
-        self.client.delete_pages_after("ur", "b1", 0)  # The fake index reports page 1 as the last.
-        path, body, _ = _FakeMeiliHandler.requests[-1]
-        self.assertEqual((path, len(body)), ("/indexes/maktaba_pages/documents/delete-batch", 1))
-        self.client.delete_pages_after("ur", "b1", 1)
-        self.assertTrue(_FakeMeiliHandler.requests[-1][0].endswith("/search"))
+    def test_finds_the_page_across_spelling_variants(self):
+        self.add("ur", "b1", ["", "وضو کا بیان", "كِتابُ الصلوٰة کی اہمیت"])
+        self.add("ar", "b2", ["كتاب الزكاة"])
+        self.assertEqual(self.found("کتاب", lang="ur"), [("b1", 3)])
+        self.assertEqual({b for b, _ in self.found("کتاب")}, {"b1", "b2"})
+        self.assertIn("⟦كِتابُ⟧", self.search.search_books("کتاب", lang="ur")[0]["snippet"])
 
-    def test_search_book_filter_sort_and_limit(self):
-        data = self.client.search_book("ur", 'b"1', "نماز", limit=2)
-        self.assertEqual(data["total"], 2)
-        self.assertEqual([m["page"] for m in data["matches"]], [1, 2])
-        _, body, _ = _FakeMeiliHandler.requests[0]
-        self.assertEqual(body["filter"], 'lang = "ur" AND book_id = "b\\"1"')
-        self.assertEqual(body["sort"], ["page:asc"])
+    def test_hindi_words_that_differ_only_in_vowels_stay_apart(self):
+        self.add("hi", "h", ["दिन का समय"])
+        self.assertEqual((self.found("दिन"), self.found("दान")), ([("h", 1)], []))
+
+    def test_each_book_is_listed_once(self):
+        self.add("en", "b1", ["prayer and fasting"] * 5)
+        self.add("en", "b2", ["prayer at night, a long page about many other things"])
+        self.assertEqual(sorted(b for b, _ in self.found("prayer")), ["b1", "b2"])
+        self.assertEqual(len(self.found("prayer", limit=1)), 1)
+
+    def test_snippet_shows_where_the_words_meet(self):
+        self.add("en", "b1", ["the other rite " * 30 + "zakat is due on gold. " + "together again " * 30])
+        text = self.search.search_books("zakat on gold")[0]["snippet"]
+        self.assertIn("⟦zakat⟧ is due ⟦on⟧ ⟦gold.⟧", text)
+        self.assertLess(len(text), 250)
+        self.assertNotIn("⟦the", self.search.search_books("on")[0]["snippet"])
+
+    def test_title_match_has_no_page(self):
+        self.add("en", "b1", ["nothing here"], title="Garden of the Righteous")
+        self.assertEqual(self.found("righteous garden"), [("b1", None)])
+
+    def test_unaligned_text_gives_no_page_number(self):
+        self.add("en", "b1", ["prayer"], aligned=0)
+        self.assertEqual(self.found("prayer"), [("b1", None)])
+
+    def test_trailing_words_are_dropped_only_when_nothing_matches(self):
+        self.add("en", "b1", ["the prayer of travellers"])
+        self.assertEqual(self.found("prayer travellers zebra"), [("b1", 1)])
+        self.assertEqual(self.found("prayer zebra giraffe"), [])
+
+    def test_query_syntax_is_treated_as_text(self):
+        self.add("en", "b1", ["prayer and near things"])
+        for query in ('"prayer', "prayer AND NOT (", "body:prayer*", "NEAR(prayer things)", "؟", '"', ""):
+            self.search.search_books(query)
+        self.assertEqual(self.found('"prayer"', lang='en" OR body : "x'), [])
+        self.assertEqual(self.found('prayer*'), [("b1", 1)])
+
+    def test_reindexing_replaces_only_what_changed(self):
+        self.assertEqual(self.add("en", "b1", ["alpha", "beta", "gamma"]), 4)  # three pages and the title
+        self.assertEqual(self.add("en", "b1", ["alpha", "delta"]), 3)  # beta out, delta in, gamma out
+        self.assertEqual((self.found("beta"), self.found("gamma"), self.found("delta")), ([], [], [("b1", 2)]))
+        self.assertEqual(self.add("en", "b1", ["alpha", "delta"]), 0)
+
+    def test_backfill_catches_up_with_the_library(self):
+        self.add("en", "gone", ["old book"])
+        self.add("en", "changed", ["first words"])
+        self.store("en", "changed", ["second words"], stamp="2")
+        self.store("en", "new", ["third words"])
+        self.con.execute("DELETE FROM library WHERE book_id='gone'")
+        self.con.commit()
+        self.assertEqual(status(self.db), {"library_books": 2, "indexed_books": 0})
+        self.assertEqual(backfill(self.db, progress=False), 3)
+        self.assertEqual(status(self.db), {"library_books": 2, "indexed_books": 2})
+        self.assertEqual(sorted(self.found("words")), [("changed", 1), ("new", 1)])
+        self.assertEqual((self.found("first"), self.found("old")), ([], []))
+        self.assertEqual(backfill(self.db, progress=False), 0)
 
 
 class PageParserTests(unittest.TestCase):
@@ -130,7 +143,6 @@ class PageParserTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
-        import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_parse_image_openai_compatible_request_shape(self):

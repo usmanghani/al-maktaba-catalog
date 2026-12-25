@@ -34,7 +34,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from maktaba.catalog import Catalog  # noqa: E402
 from maktaba.library import Library  # noqa: E402
-from maktaba.search import get_search_client  # noqa: E402
+from maktaba.search import LibrarySearch  # noqa: E402
 from maktaba.accounts import AccountStore  # noqa: E402
 from maktaba.auth import google_configured  # noqa: E402
 from maktaba.documents import Documents  # noqa: E402
@@ -1607,7 +1607,7 @@ def create_server(
 ) -> ThreadingHTTPServer:
     catalog = Catalog(db_path)
     lib_path = library_db if library_db is not None else os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite")
-    search = search_client if search_client is not None else get_search_client()
+    search = search_client if search_client is not None else LibrarySearch(lib_path)
     audio_path = audio_dir if audio_dir is not None else os.environ.get("MAKTABA_AUDIO_DIR", DEFAULT_AUDIO_DIR)
     server = ThreadingHTTPServer((host, port), CatalogHandler)
     server.daemon_threads = True

@@ -16,6 +16,7 @@ import secrets
 import socket
 import sqlite3
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -28,7 +29,6 @@ QUEUE_DB = Path("/data/maktaba/queue.sqlite")
 LIBRARY_DB = Path("/data/maktaba/library.sqlite")
 CORE_SERVICES = [
     "maktaba-catalog.service",
-    "meilisearch.service",
     "maktaba-queue-producer.service",
     "maktaba-recovery.service",
 ]
@@ -49,6 +49,14 @@ def http_ok(url: str, timeout: float = 4.0) -> bool:
             return 200 <= resp.status < 300
     except Exception:
         return False
+
+
+def search_status() -> str:
+    code, out = run([sys.executable, "-m", "maktaba.search", "--library-db", str(LIBRARY_DB), "status"], 60)
+    if code != 0:
+        return f"DOWN ({out[-200:]})"
+    counts = json.loads(out)
+    return f"{counts['indexed_books']:,} of {counts['library_books']:,} books current"
 
 
 def svc_active(name: str) -> bool:
@@ -127,7 +135,7 @@ def main() -> int:
     q = queue_snapshot()
     svc = {name: svc_active(name) for name in CORE_SERVICES}
     timers = {name: svc_active(name) for name in TIMERS}
-    meili_ok = http_ok("http://127.0.0.1:7700/health", 4)
+    search = search_status()
     site_ok = http_ok("http://127.0.0.1:8080/api/health", 4)
     load = os.getloadavg()
     meminfo = {}
@@ -155,7 +163,7 @@ def main() -> int:
         f"- Host: `{socket.gethostname()}`",
         f"- Services: " + ", ".join(f"{k}={'active' if v else 'DOWN'}" for k, v in svc.items()),
         f"- Timers: " + ", ".join(f"{k}={'active' if v else 'inactive'}" for k, v in timers.items()),
-        f"- Meilisearch: {'available' if meili_ok else 'DOWN'}",
+        f"- Search index: {search}",
         f"- Catalog site: {'ok' if site_ok else 'DOWN'}",
         f"- Load (1/5/15m): {load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}",
         f"- Memory: " + ", ".join(f"{k} {v}" for k, v in meminfo.items()),
@@ -188,7 +196,7 @@ def main() -> int:
         "ok": True,
         "report": str(REPORT_MEMORY),
         "mailbox": str(mail_path),
-        "meili_ok": meili_ok,
+        "search": search,
         "site_ok": site_ok,
         "queue": q.get("status", {}),
         "actions": notes,

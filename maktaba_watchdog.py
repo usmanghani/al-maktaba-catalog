@@ -23,7 +23,6 @@ QUEUE_WORKERS = [f"maktaba-queue-worker@{i}.service" for i in range(1, 13)]
 OCR_WORKERS = [f"maktaba-ocr-worker@{i}.service" for i in range(1, 5)]
 CORE_UNITS = [
     "agentfs.service",
-    "meilisearch.service",
     "maktaba-catalog.service",
     "maktaba-queue-producer.service",
     "maktaba-queue-monitor.service",

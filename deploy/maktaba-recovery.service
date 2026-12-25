@@ -1,6 +1,6 @@
 [Unit]
 Description=Al-Maktaba continuous skipped-task recovery producer
-After=network-online.target meilisearch.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

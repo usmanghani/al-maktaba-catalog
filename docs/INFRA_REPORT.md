@@ -107,6 +107,13 @@ Planned additions documented in `sources.json` and probed by discovery tasks: Ma
 5. **Permissions**: role lacks `DeleteObjectVersion`; cleaned orphan objects via delete markers (noncurrent versions expire after 30 days).
 6. **Public access**: move to SSR metadata landing pages + signed reader tokens + WAF/Cloudflare bot management; current `/robots.txt`, `/llms.txt`, noindex headers are only a baseline. Do not expose raw S3 keys or bulk text endpoints.
 
+## Search moved back to SQLite (2026-12-25)
+
+Meilisearch could not keep up on this 2-CPU, 8 GB host: it had indexed about 12% of the library (11 GB on
+disk), one batch ran for 17 hours, and searches stopped answering at its memory limit. `/data` has since grown
+from 50 GB to 250 GB, which removes the reason for leaving SQLite. The index is now `search.sqlite` (FTS5);
+see `maktaba/search.py`. Typo tolerance was given up. The section below is kept as history.
+
 ## Search + OCR migration (2026-12-21 06:50 UTC)
 
 **Search moved off SQLite:**

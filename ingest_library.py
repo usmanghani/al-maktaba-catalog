@@ -515,8 +515,8 @@ def ingest_one(
     book_id = cand["book_id"]
     if not replace and (lang, book_id) in existing_keys(con):
         if not decouple_search:
-            from maktaba.search import reindex_book_from_con
-            reindex_book_from_con(con, lang, book_id, wait=False)
+            from maktaba.search import index_book
+            index_book(con, lang, book_id)
         return "exists"
 
     tmpdir = Path(tempfile.mkdtemp(prefix="book-", dir=str(work_dir)))
@@ -649,8 +649,8 @@ def ingest_one(
         )
         con.commit()
         if not decouple_search:
-            from maktaba.search import reindex_book_from_con
-            reindex_book_from_con(con, lang, book_id, wait=False)
+            from maktaba.search import index_book
+            index_book(con, lang, book_id)
         return f"ingested:{page_count}p,{len(text)}c,{pdf_size}b,{text_source}"
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

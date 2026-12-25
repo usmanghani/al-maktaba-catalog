@@ -374,7 +374,7 @@ class HandleRpcTests(unittest.TestCase):
         # Search client raising falls back when library is available.
         class BrokenSearch:
             def search_books(self, *args, **kwargs):
-                raise RuntimeError("meilisearch unavailable")
+                raise RuntimeError("search index unavailable")
 
         response = server_mod.handle_rpc(
             {"jsonrpc": "2.0", "id": 8, "method": "tools/call",

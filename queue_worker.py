@@ -233,8 +233,8 @@ def main(argv: Optional[list] = None) -> int:
                 if task_type == "index":
                     target_lang = str(payload.get("target_lang") or task["lang"])
                     target_book_id = str(payload.get("target_book_id") or task["book_id"])
-                    from maktaba.search import reindex_book_from_con
-                    reindex_book_from_con(lib_con, target_lang, target_book_id, wait=False)
+                    from maktaba.search import index_book
+                    index_book(lib_con, target_lang, target_book_id)
                     result_text = "indexed"
                     complete_task(qcon, task_id, WORKER_ID, "done", result_text)
                     inc_done = 1
@@ -281,7 +281,7 @@ def main(argv: Optional[list] = None) -> int:
                             decouple_search=True,
                         )
                         if res.startswith("ingested"):
-                            # Search indexing is a separate retrying task; Meili hiccups
+                            # Search indexing is a separate retrying task; its failures
                             # must never cause a PDF to be downloaded again.
                             try:
                                 enqueue_index_task(

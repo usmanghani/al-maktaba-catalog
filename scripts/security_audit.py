@@ -58,7 +58,6 @@ def main() -> int:
     lines += ["", "## Service binaries"]
     for label, cmd in (
         ("Python", ["python3.12", "--version"]),
-        ("Meilisearch", ["/data/tools/meilisearch/meilisearch", "--version"]),
         ("cloudflared", ["cloudflared", "--version"]),
         ("Tailscale", ["tailscale", "version"]),
         ("omp-telegram", ["/home/ec2-user/tool/omp-telegram/omp-telegram", "--version"]),

@@ -4,7 +4,7 @@
 Claims ``task_type='ocr'`` tasks, downloads/rasterizes the source PDF to page JPEGs,
 transcribes each page with the standalone VLM page parser (OpenRouter / compatible
 endpoint), stores page images + text + metadata in S3, updates library.sqlite, and
-indexes pages into the external search backend (Meilisearch).
+indexes pages for library-wide search.
 
 It waits (without claiming) until the OCR provider is configured (e.g. the OpenRouter
 key file appears), so tasks are not burned while credentials are missing.
@@ -328,8 +328,8 @@ def process_ocr_task(
             if qcon is not None:
                 enqueue_index_task(qcon, lang, book_id, reason="ocr")
             else:
-                from maktaba.search import reindex_book_from_con
-                reindex_book_from_con(lib_con, lang, book_id, wait=False)
+                from maktaba.search import index_book
+                index_book(lib_con, lang, book_id)
         except Exception as exc:
             log(f"INDEX_ENQUEUE error: {type(exc).__name__}: {exc}")
 

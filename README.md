@@ -16,12 +16,11 @@ works, aliases) come from upstream `data/authors.csv`.
 
 On top of the catalog, `ingest_library.py` archives downloadable originals + extracted text to
 S3 under language/category prefixes, stores reader metadata/pages in `library.sqlite`, and
-indexes page text in an external **Meilisearch** service (`maktaba_pages`). The web app exposes
+indexes page text in `search.sqlite` (SQLite FTS5). The web app exposes
 a responsive in-browser **reader + inside-book/global full-text search**. Scanned/image-only
 books are handled by a dedicated **VLM OCR page-image worker** (`ocr_worker.py` +
 `maktaba/page_parser.py`) that rasterizes pages, stores page JPEGs in S3, transcribes them with
-an OpenRouter/compatible vision model, and indexes the OCR pages. Local SQLite FTS for library
-content was removed (DB shrank ~933 MB → ~452 MB after migration).
+an OpenRouter/compatible vision model, and indexes the OCR pages.
 Library status: seeded with a **15-book pilot**, then a detached bounded queue swarm
 (`maktaba-queue-producer` + `maktaba-queue-worker@1..8`) continuously ingests more books in the
 background (check `/data/maktaba/queue-stats.json` or `http://127.0.0.1:8091/stats`).
@@ -56,7 +55,7 @@ python3 mcp/server.py --db catalog.sqlite
 ```
 
 Requires **Python 3.9+** (standard library only) + `aws` CLI, `poppler-utils`
-(`pdftotext`/`pdftoppm`), Meilisearch 1.10.x, and (for VLM OCR) an OpenRouter key at
+(`pdftotext`/`pdftoppm`), and (for VLM OCR) an OpenRouter key at
 `/data/maktaba/secrets/openrouter.key` (or `OPENROUTER_API_KEY`). No pip installs required.
 
 ## Layout
@@ -66,7 +65,7 @@ Requires **Python 3.9+** (standard library only) + `aws` CLI, `poppler-utils`
 | `build_catalog.py` | Downloads/reads upstream `meta.json`, `books-<lang>.json`, `sections-<lang>.json`, `authors.csv`; builds SQLite DB + FTS5 index atomically |
 | `maktaba/catalog.py` | Read-only query layer: search, filters, pagination, book detail/copies + author profiles, stats, authors |
 | `maktaba/library.py` | Read-only reader layer over `library.sqlite`: ingested books, paged text, page-image metadata |
-| `maktaba/search.py` | External search client (Meilisearch HTTP API): index setup, page indexing, cross-book/inside-book search, backfill CLI |
+| `maktaba/search.py` | Library-wide full-text search (SQLite FTS5): queries, per-book indexing, backfill CLI |
 | `maktaba/page_parser.py` | Standalone VLM page-image parser program (OpenRouter / OpenAI-compatible endpoint; PDF rasterization + transcription CLI/API) |
 | `ocr_worker.py` | Dedicated detached `task_type=ocr` worker: PDF → page JPEGs in S3 → VLM transcription → library/search index |
 | `enqueue_ocr.py` | CLI to enqueue OCR tasks from skipped scanned books or explicit `lang:book_id` |
@@ -116,14 +115,14 @@ library/index/categories.json  # counts by language/category
 
 Local index: `/data/maktaba/library.sqlite` (not required to be uploaded; rebuildable from S3
 manifest/objects). Tables: `library` (metadata + S3 keys + sha256 + page/text stats) and
-`library_pages` (page text). Local SQLite FTS was removed; full-text search lives in
-Meilisearch (`maktaba_pages`, one doc per page).
+`library_pages` (page text). Full-text search lives beside it in `search.sqlite`, one row per page, with
+Arabic/Urdu letter variants and vowel marks folded. It can always be rebuilt from `library.sqlite`.
 - Page images for VLM OCR books: `library/<lang>/<fann>/<slug>/pages/page-0001.jpg`
   (served by `/api/page-image` and rendered above OCR text in the reader).
 - Search commands:
   ```sh
-  python3 -m maktaba.search setup          # create index + settings
-  python3 -m maktaba.search reindex        # backfill all pages from library.sqlite
+  python3 -m maktaba.search status         # how many books are indexed and current
+  python3 -m maktaba.search backfill       # index every new or changed book
   python3 -m maktaba.search query "prayer" --lang en
   python3 -m maktaba.page_parser check-config
   python3 -m maktaba.page_parser parse-pdf book.pdf --pages-dir /tmp/pages --max-pages 5
@@ -142,7 +141,7 @@ Text extraction rules:
 - scanned/image-only books: `ocr_worker.py` rasterizes PDF pages (`pdftoppm`, 150 DPI/1400px),
   uploads page JPEGs to `library/.../pages/page-NNNN.jpg`, transcribes pages via
   `maktaba/page_parser.py` (VLM on OpenRouter or OpenAI-compatible DeepSeek-OCR endpoint),
-  stores `content_source='vlm_ocr'` and indexes the OCR text in Meilisearch.
+  stores `content_source='vlm_ocr'` and indexes the OCR text for library-wide search.
 - pilot currently prefers proven text sources: `dawateislami` (Arabic), `alahazratnetwork`
   (English), archive.org OCR (Urdu/Hindi); image-only/legacy-font scans are routed to the
   dedicated VLM OCR worker (queued; activates when OpenRouter key is configured).
@@ -164,9 +163,8 @@ components run as enabled systemd services (`deploy/`):
 - `maktaba-queue-worker@1..8.service` — 8 detached consumer workers; atomic leases
   (300s) + 30s heartbeats, per-source concurrency cap 2, retry with exponential backoff (max 2
   attempts), state snapshots in `/data/maktaba/queue-workers/worker-N.json`.
-- `meilisearch.service` — external full-text search on `127.0.0.1:7700` (1.10.3, local disk
-  `/data/meilisearch`);
-  `maktaba-search-reindex.service` — detached Meilisearch backfill for existing library pages.
+- `maktaba-search-reindex.service` — brings `search.sqlite` up to date with the library. Workers index each
+  book as it changes; run this to build the index from scratch or to catch up.
 - `maktaba-realign.service` + daily `.timer` — `realign_library.py` rewrites books whose text was stored in
   fixed-size chunks so that page numbers match the PDF. Safe to stop and restart. Progress:
   `journalctl -u maktaba-realign`; done books have `library.page_aligned=1`; books that cannot be aligned
@@ -235,7 +233,7 @@ combinations until dedicated OCR/source workers are added.
 | `GET /api/library?lang=ur&limit=` | `lang`, `limit` | Ingested/readable books from `library.sqlite` (metadata, S3 keys, page/text stats) |
 | `GET /api/reader?lang=ur&id=<book_id>&page=1` | `lang`, `id`, `page` | One reader page + book metadata, `page_count`, `has_prev`/`has_next` |
 | `GET /api/reader/search?lang=ur&id=<book_id>&q=` | `lang`, `id`, `q` | In-book search returning matching pages + snippets |
-| `GET /api/library/search?q=&lang=&limit=` | `q`, `lang`, `limit` | Cross-book full-text search via Meilisearch (snippets with `⟦...⟧` markers) |
+| `GET /api/library/search?q=&lang=&limit=` | `q`, `lang`, `limit` | Cross-book full-text search (snippets with `⟦...⟧` markers); `page` is null when a book's text is not stored by PDF page |
 | `GET /api/page-image?lang=&id=&page=` | `lang`, `id`, `page` | Serves stored OCR page JPEG (VLM-OCR books only; private originals stay in S3) |
 
 Each book includes `uid`, `lang`, `book_id`, `title`, `author`, `fann`, `maslak`, `century`,
