@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly dependency and OS security audit report
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00 UTC
+Persistent=true
+RandomizedDelaySec=600
+Unit=omp-security-audit.service
+
+[Install]
+WantedBy=timers.target
