@@ -1198,3 +1198,26 @@ footer p { margin: .2rem 0; }
   direction: ltr;
 }
 .actions .secondary-btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Editable reader page jump */
+.reader-page-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: 0 .15rem;
+}
+.reader-page-jump input {
+  width: 4.6ch;
+  min-width: 3.6rem;
+  min-height: 34px;
+  padding: .25rem .35rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: .82rem;
+  text-align: center;
+}
+.reader-page-jump input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.reader-page-total { color: var(--muted); font-size: .78rem; white-space: nowrap; }

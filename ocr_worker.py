@@ -86,12 +86,23 @@ class Heartbeat(threading.Thread):
 
     def run(self) -> None:
         while not self.halt.wait(self.interval):
+            con = None
             try:
                 con = connect_queue(self.queue_db)
                 worker_heartbeat(con, self.worker_id, self.lease_seconds)
-                con.close()
             except Exception as exc:
+                if con is not None:
+                    try:
+                        con.rollback()
+                    except Exception:
+                        pass
                 log(f"HEARTBEAT error: {type(exc).__name__}: {exc}")
+            finally:
+                if con is not None:
+                    try:
+                        con.close()
+                    except Exception:
+                        pass
 
 
 def fetch_catalog_row(cat_con: sqlite3.Connection, lang: str, book_id: str) -> Optional[Dict[str, Any]]:
@@ -434,6 +445,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                     allowed_types=["ocr"], same_type_source_limit=True,
                 )
             except sqlite3.OperationalError as exc:
+                try:
+                    qcon.rollback()
+                except Exception:
+                    pass
                 log(f"CLAIM busy/error: {exc}")
                 STOP.wait(2.0)
                 continue

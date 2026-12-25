@@ -56,6 +56,7 @@
     readerTitle: $("#readerTitle"), readerAuthor: $("#readerAuthor"),
     readerPrev: $("#readerPrev"), readerNext: $("#readerNext"),
     readerPageInfo: $("#readerPageInfo"), readerPageBottom: $("#readerPageBottom"),
+    readerPageInput: $("#readerPageInput"), readerPageTotal: $("#readerPageTotal"),
     readerFontDown: $("#readerFontDown"), readerFontUp: $("#readerFontUp"),
     readerSearchForm: $("#readerSearchForm"), readerSearchInput: $("#readerSearchInput"),
     readerSearchResults: $("#readerSearchResults"), readerContent: $("#readerContent"),
@@ -1497,7 +1498,11 @@
         })
       ]));
     }
-    els.readerPageInfo.textContent = "Page " + data.page.toLocaleString() + " of " + data.page_count.toLocaleString();
+    if (els.readerPageInput) {
+      els.readerPageInput.value = String(data.page);
+      els.readerPageInput.max = String(data.page_count);
+    }
+    if (els.readerPageTotal) els.readerPageTotal.textContent = "/ " + data.page_count.toLocaleString();
     els.readerPageBottom.textContent = "Page " + data.page.toLocaleString() + " / " + data.page_count.toLocaleString();
     els.readerPrev.disabled = !data.has_prev;
     els.readerNext.disabled = !data.has_next;
@@ -1519,6 +1524,22 @@
     // reader, and let the scroll handler append further pages lazily.
     if (data.has_next && els.readerContent.scrollHeight <= els.readerContent.clientHeight + 80) {
       setTimeout(() => { loadMoreReader(); }, 80);
+    }
+  }
+
+  function goToReaderPage() {
+    const r = state.reader;
+    if (!r || !els.readerPageInput) return;
+    let page = parseInt(els.readerPageInput.value, 10);
+    if (!Number.isFinite(page)) {
+      els.readerPageInput.value = String(r.page);
+      return;
+    }
+    page = Math.max(1, Math.min(r.pageCount, page));
+    if (page !== r.page) {
+      r.page = page;
+      els.readerPageInput.value = String(page);
+      loadReaderPage(page);
     }
   }
 
@@ -1640,6 +1661,18 @@
     });
     els.readerPrev.addEventListener("click", () => { if (state.reader && state.reader.page > 1) loadReaderPage(state.reader.page - 1); });
     els.readerNext.addEventListener("click", () => { if (state.reader && state.reader.page < state.reader.pageCount) loadReaderPage(state.reader.page + 1); });
+    if (els.readerPageInput) {
+      els.readerPageInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          goToReaderPage();
+          els.readerPageInput.blur();
+        }
+      });
+      els.readerPageInput.addEventListener("change", () => {
+        if (state.reader && String(els.readerPageInput.value) !== String(state.reader.page)) goToReaderPage();
+      });
+    }
     els.readerContent.addEventListener("scroll", () => {
       const r = state.reader;
       if (!r || r.loadingNext || r.page >= r.pageCount) return;

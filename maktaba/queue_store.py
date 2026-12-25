@@ -143,8 +143,8 @@ def claim_task(
 ) -> Optional[Dict[str, Any]]:
     """Atomically lease one queued task, respecting per-source concurrency."""
     now = time.time() if now is None else now
-    con.execute("BEGIN IMMEDIATE")
     try:
+        con.execute("BEGIN IMMEDIATE")
         recover_expired(con, now)
         if source_limits:
             case_sql = "CASE " + " ".join(
@@ -195,7 +195,10 @@ def claim_task(
         out["lease_until"] = lease_until
         return out
     except Exception:
-        con.rollback()
+        try:
+            con.rollback()
+        except Exception:
+            pass
         raise
 
 

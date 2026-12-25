@@ -164,7 +164,10 @@
       <div class="reader-toolbar">
         <div class="reader-nav">
           <button type="button" id="readerPrev">‹ Prev</button>
-          <span id="readerPageInfo" class="reader-page-info"></span>
+          <span id="readerPageInfo" class="reader-page-info reader-page-jump">
+            <input id="readerPageInput" type="number" inputmode="numeric" min="1" step="1" aria-label="Go to page number" title="Type a page number and press Enter">
+            <span id="readerPageTotal" class="reader-page-total"></span>
+          </span>
           <button type="button" id="readerNext">Next ›</button>
         </div>
         <div class="reader-tools">
