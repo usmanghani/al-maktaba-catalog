@@ -1,0 +1,13 @@
+[Unit]
+Description=Check on Pillow 13.1.0 before and after its planned release (2 January 2027)
+
+[Timer]
+OnCalendar=2026-12-29 09:00:00 UTC
+OnCalendar=2027-01-03 09:00:00 UTC
+OnCalendar=2027-01-06 09:00:00 UTC
+OnCalendar=2027-01-10 09:00:00 UTC
+Persistent=true
+Unit=omp-pillow-check.service
+
+[Install]
+WantedBy=timers.target

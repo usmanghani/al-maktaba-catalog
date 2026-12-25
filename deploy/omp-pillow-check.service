@@ -1,0 +1,18 @@
+[Unit]
+Description=Report on the Pillow release that fixes CVE-2026-137940
+After=network-online.target agentfs.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+Environment=HOME=/home/ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/scripts/pillow_release_check.py
+# GitHub or PyPI may be briefly unavailable.
+Restart=on-failure
+RestartSec=900
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
