@@ -95,6 +95,12 @@ def finish_login(code: str, code_verifier: str, redirect: str, expected_nonce: s
         raise AuthError("Google login is not configured")
     if not code:
         raise AuthError("missing OAuth code")
+    # Google commonly returns the equivalent userinfo.email/userinfo.profile
+    # scope names instead of the short "email"/"profile" aliases. oauthlib
+    # otherwise raises a base Warning ("scope has changed") during token
+    # parsing; relaxing this documented scope-comparison check is the standard
+    # Google OAuth2 + oauthlib configuration.
+    os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
     from google.oauth2 import id_token as google_id_token
     from google.auth.transport.requests import Request as GoogleRequest
     from google_auth_oauthlib.flow import Flow
@@ -105,7 +111,8 @@ def finish_login(code: str, code_verifier: str, redirect: str, expected_nonce: s
     try:
         flow.fetch_token(code=code)
     except Exception as exc:
-        raise AuthError(f"Google token exchange failed: {type(exc).__name__}") from exc
+        detail = str(exc).strip().replace("\n", " ")[:160]
+        raise AuthError(f"Google token exchange failed: {type(exc).__name__}" + (f": {detail}" if detail else "")) from exc
     credentials = flow.credentials
     raw_id_token = getattr(credentials, "id_token", None)
     if not raw_id_token:
