@@ -450,6 +450,47 @@ def existing_keys(con: sqlite3.Connection) -> set:
     return {(row[0], row[1]) for row in con.execute("SELECT lang, book_id FROM library")}
 
 
+def download_pdf_cached(pdf_url: str, pdf_path: Path, max_bytes: int) -> Tuple[bool, str, int, str]:
+    """Download a PDF with an on-disk URL cache so retries never re-fetch it."""
+    cache_dir = Path(os.environ.get("MAKTABA_DOWNLOAD_CACHE", "/data/maktaba/download-cache"))
+    digest = hashlib.sha256(pdf_url.encode("utf-8")).hexdigest()[:32]
+    cache_file = cache_dir / f"{digest}.pdf"
+    if cache_file.is_file():
+        try:
+            size = cache_file.stat().st_size
+            if 0 < size <= max_bytes:
+                shutil.copyfile(cache_file, pdf_path)
+                digest_hash = hashlib.sha256()
+                with pdf_path.open("rb") as fh:
+                    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                        digest_hash.update(chunk)
+                return True, "pdf", size, digest_hash.hexdigest()
+        except OSError:
+            pass
+    ok, kind, size, sha = download_url(pdf_url, pdf_path, max_bytes)
+    if ok and kind == "pdf":
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            tmp = cache_file.with_suffix(f".{os.getpid()}.tmp")
+            shutil.copyfile(pdf_path, tmp)
+            os.replace(tmp, cache_file)
+            # Simple cap: keep at most 2 GB of cached PDFs, oldest removed first.
+            files = sorted(cache_dir.glob("*.pdf"), key=lambda p: p.stat().st_mtime)
+            total = sum(p.stat().st_size for p in files)
+            limit = int(os.environ.get("MAKTABA_DOWNLOAD_CACHE_MB", "2048")) * 1024 * 1024
+            for old in files:
+                if total <= limit:
+                    break
+                total -= old.stat().st_size
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return ok, kind, size, sha
+
+
 def ingest_one(
     cand: Dict[str, Any],
     con: sqlite3.Connection,
@@ -460,13 +501,15 @@ def ingest_one(
     work_dir: Path,
     replace: bool,
     preferred_archive_pdf: Optional[str] = None,
+    decouple_search: bool = False,
 ) -> str:
     """Returns status string: 'ingested', 'exists', or 'skip:<reason>'."""
     lang = cand["lang"]
     book_id = cand["book_id"]
     if not replace and (lang, book_id) in existing_keys(con):
-        from maktaba.search import reindex_book_from_con
-        reindex_book_from_con(con, lang, book_id, wait=False)
+        if not decouple_search:
+            from maktaba.search import reindex_book_from_con
+            reindex_book_from_con(con, lang, book_id, wait=False)
         return "exists"
 
     tmpdir = Path(tempfile.mkdtemp(prefix="book-", dir=str(work_dir)))
@@ -479,7 +522,7 @@ def ingest_one(
         sha = ""
         resolved_pdf_url = ""
         if pdf_url:
-            ok, kind, size, sha = download_url(pdf_url, pdf_path, max_bytes)
+            ok, kind, size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
                 return f"skip:download:{kind}"
             pdf_size = size
@@ -492,7 +535,7 @@ def ingest_one(
             pdf_url = resolved["pdf_url"]
             resolved_pdf_url = pdf_url
             txt_url = resolved["txt_url"]
-            ok, kind, size, sha = download_url(pdf_url, pdf_path, max_bytes)
+            ok, kind, size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
                 return f"skip:download:{kind}"
             pdf_size = size
@@ -589,8 +632,9 @@ def ingest_one(
             [(lang, book_id, i + 1, page) for i, page in enumerate(pages)],
         )
         con.commit()
-        from maktaba.search import reindex_book_from_con
-        reindex_book_from_con(con, lang, book_id, wait=False)
+        if not decouple_search:
+            from maktaba.search import reindex_book_from_con
+            reindex_book_from_con(con, lang, book_id, wait=False)
         return f"ingested:{page_count}p,{len(text)}c,{pdf_size}b,{text_source}"
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

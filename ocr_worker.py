@@ -34,7 +34,7 @@ from ingest_library import (
     DEFAULT_PROFILE,
     DEFAULT_WORK_DIR,
     aws_upload,
-    download_url,
+    download_pdf_cached,
     init_library_db,
     normalize_text,
     resolve_archive_item,
@@ -45,6 +45,7 @@ from maktaba.queue_store import (
     claim_task,
     complete_task,
     connect_queue,
+    enqueue_index_task,
     enqueue_tasks,
     init_queue,
     register_worker,
@@ -172,7 +173,7 @@ def process_ocr_task(
         resolved_pdf_url = ""
         txt_url = None
         if pdf_url:
-            ok, kind, pdf_size, sha = download_url(pdf_url, pdf_path, max_bytes)
+            ok, kind, pdf_size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
                 return f"skip:download:{kind}"
         elif cand.get("source") == "archive" or cand.get("archive_item"):
@@ -184,7 +185,7 @@ def process_ocr_task(
             pdf_url = resolved["pdf_url"]
             resolved_pdf_url = pdf_url
             txt_url = resolved.get("txt_url")
-            ok, kind, pdf_size, sha = download_url(pdf_url, pdf_path, max_bytes)
+            ok, kind, pdf_size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
             if not ok or kind != "pdf":
                 return f"skip:download:{kind}"
         else:
@@ -323,8 +324,14 @@ def process_ocr_task(
             (lang, book_id, page_start, page_end, total_pages, ocr_model, now),
         )
         lib_con.commit()
-        from maktaba.search import reindex_book_from_con
-        reindex_book_from_con(lib_con, lang, book_id, wait=False)
+        try:
+            if qcon is not None:
+                enqueue_index_task(qcon, lang, book_id, reason="ocr")
+            else:
+                from maktaba.search import reindex_book_from_con
+                reindex_book_from_con(lib_con, lang, book_id, wait=False)
+        except Exception as exc:
+            log(f"INDEX_ENQUEUE error: {type(exc).__name__}: {exc}")
 
         if page_chunk > 0 and qcon is not None and page_end < total_pages:
             next_start = page_end + 1

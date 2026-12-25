@@ -33,6 +33,7 @@ from maktaba.queue_store import (
     claim_task,
     complete_task,
     connect_queue,
+    enqueue_index_task,
     init_queue,
     register_worker,
     requeue_task,
@@ -49,6 +50,14 @@ WORKER_ID = "worker"
 def log(msg: str) -> None:
     ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     print(f"{ts} [{WORKER_ID}] {msg}", flush=True)
+
+
+def is_permanent_failure(text: str) -> bool:
+    low = (text or "").lower()
+    return any(k in low for k in (
+        "html_response", "html_file", "http_404", "http_403", "http_410",
+        "not_found", "invalid_url", "dead_link", "no_pdf_url",
+    ))
 
 
 def write_state(state_dir: Path, state: Dict[str, Any]) -> None:
@@ -173,8 +182,8 @@ def main(argv: Optional[list] = None) -> int:
             try:
                 task = claim_task(
                     qcon, WORKER_ID, args.lease_seconds, args.max_per_source,
-                    source_limits={"archive": args.max_per_source_archive},
-                    allowed_types=["book", "discover", "archive_file"],
+                    source_limits={"archive": args.max_per_source_archive, "index": 2},
+                    allowed_types=["book", "discover", "archive_file", "index"],
                 )
             except sqlite3.OperationalError as exc:
                 try:
@@ -220,7 +229,17 @@ def main(argv: Optional[list] = None) -> int:
                         payload = loaded
                 except Exception:
                     payload = {}
-                if (task.get("task_type") or "book") == "discover":
+                task_type = task.get("task_type") or "book"
+                if task_type == "index":
+                    target_lang = str(payload.get("target_lang") or task["lang"])
+                    target_book_id = str(payload.get("target_book_id") or task["book_id"])
+                    from maktaba.search import reindex_book_from_con
+                    reindex_book_from_con(lib_con, target_lang, target_book_id, wait=False)
+                    result_text = "indexed"
+                    complete_task(qcon, task_id, WORKER_ID, "done", result_text)
+                    inc_done = 1
+                    log(f"DONE task={task_id} duration={time.time()-t0:.2f}s result=indexed {target_lang}/{target_book_id[:60]}")
+                elif task_type == "discover":
                     from maktaba.discovery import run_discovery
                     source = task.get("source") or ""
                     res = run_discovery(source, args.bucket, args.profile, worker_work_dir)
@@ -229,7 +248,6 @@ def main(argv: Optional[list] = None) -> int:
                     inc_done = 1
                     log(f"DONE task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
                 else:
-                    task_type = task.get("task_type") or "book"
                     payload_cand = payload.get("candidate") if isinstance(payload.get("candidate"), dict) else None
                     if task_type == "archive_file" and payload_cand is not None:
                         cand = dict(payload_cand)
@@ -260,7 +278,18 @@ def main(argv: Optional[list] = None) -> int:
                             cand, lib_con, args.bucket, args.profile, task_max_bytes,
                             args.min_text_chars, worker_work_dir, False,
                             preferred_archive_pdf=preferred_archive_pdf,
+                            decouple_search=True,
                         )
+                        if res.startswith("ingested"):
+                            # Search indexing is a separate retrying task; Meili hiccups
+                            # must never cause a PDF to be downloaded again.
+                            try:
+                                enqueue_index_task(
+                                    qcon, cand.get("lang") or task["lang"],
+                                    cand.get("book_id") or task["book_id"], reason=res[:120],
+                                )
+                            except Exception as exc:
+                                log(f"INDEX_ENQUEUE error: {type(exc).__name__}: {exc}")
                         if res.startswith("ingested"):
                             result_text = res
                             complete_task(qcon, task_id, WORKER_ID, "done", result_text)
@@ -271,7 +300,12 @@ def main(argv: Optional[list] = None) -> int:
                             complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
                             inc_skipped = 1
                             log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
-                        elif "download_error" in res or "html_response" in res or "html_file" in res:
+                        elif is_permanent_failure(res):
+                            result_text = "skip:dead_link:" + res[:200]
+                            complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
+                            inc_skipped = 1
+                            log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
+                        elif "download_error" in res:
                             retry_error = res
                         else:
                             result_text = res
@@ -280,6 +314,13 @@ def main(argv: Optional[list] = None) -> int:
                             log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
             except Exception as exc:
                 retry_error = f"{type(exc).__name__}: {exc}"
+            if retry_error:
+                if is_permanent_failure(retry_error):
+                    result_text = "skip:dead_link:" + retry_error[:200]
+                    complete_task(qcon, task_id, WORKER_ID, "skipped", result_text)
+                    inc_skipped = 1
+                    log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={result_text}")
+                    retry_error = None
             if retry_error:
                 try:
                     delay = min(300.0, 30.0 * (2 ** max(0, task["attempts"] - 1)))

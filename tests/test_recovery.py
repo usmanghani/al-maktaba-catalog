@@ -335,7 +335,7 @@ class ChunkedOcrTests(unittest.TestCase):
                     out.append({"text": f"page text {pno}", "model": "test-model", "backend": "openrouter", "image": str(img)})
                 return out
 
-            with mock.patch.object(ocr_worker, "download_url", side_effect=fake_download), \
+            with mock.patch("ingest_library.download_url", side_effect=fake_download), \
                  mock.patch.object(ocr_worker, "pdf_page_count", return_value=60), \
                  mock.patch.object(ocr_worker, "parse_pdf", side_effect=fake_parse), \
                  mock.patch.object(ocr_worker, "aws_upload", return_value=None), \
@@ -354,7 +354,7 @@ class ChunkedOcrTests(unittest.TestCase):
             # Process the next chunk: page 1-25 must be preserved and continuation p51 enqueued.
             task2 = {"id": int(nxt["id"]), "lang": "ar", "book_id": nxt["book_id"], "source": "test",
                      "priority": 1500, "payload": nxt["payload"]}
-            with mock.patch.object(ocr_worker, "download_url", side_effect=fake_download), \
+            with mock.patch("ingest_library.download_url", side_effect=fake_download), \
                  mock.patch.object(ocr_worker, "pdf_page_count", return_value=60), \
                  mock.patch.object(ocr_worker, "parse_pdf", side_effect=fake_parse), \
                  mock.patch.object(ocr_worker, "aws_upload", return_value=None), \

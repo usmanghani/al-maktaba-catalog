@@ -111,6 +111,36 @@ def enqueue_tasks(con: sqlite3.Connection, candidates: Iterable[Dict[str, Any]])
     return con.total_changes - before
 
 
+def enqueue_index_task(
+    con: sqlite3.Connection,
+    lang: str,
+    book_id: str,
+    reason: str = "",
+    priority: int = 800,
+) -> str:
+    """Enqueue a deduplicated search-indexing task decoupled from ingestion."""
+    import hashlib
+    digest = hashlib.sha1(f"{lang}\0{book_id}".encode("utf-8")).hexdigest()[:24]
+    synthetic_id = f"__index__:{lang}:{digest}"
+    payload = json.dumps({"target_lang": lang, "target_book_id": book_id, "reason": str(reason)[:300]})
+    now = time.time()
+    con.execute(
+        "INSERT OR IGNORE INTO tasks "
+        "(lang, book_id, source, fann, priority, task_type, payload, created_at, available_at, max_attempts) "
+        "VALUES (?, ?, 'index', 'search', ?, 'index', ?, ?, ?, 5)",
+        (lang, synthetic_id, int(priority), payload, now, now),
+    )
+    # Re-arm failed/terminal index tasks (e.g. Meili was temporarily down).
+    con.execute(
+        "UPDATE tasks SET status='queued', attempts=0, worker_id=NULL, lease_until=NULL, "
+        "available_at=?, finished_at=NULL, error=NULL, result=NULL "
+        "WHERE lang=? AND book_id=? AND status IN ('failed','skipped')",
+        (now, lang, synthetic_id),
+    )
+    con.commit()
+    return synthetic_id
+
+
 def recover_expired(con: sqlite3.Connection, now: Optional[float] = None) -> Dict[str, int]:
     """Move expired leases back to queued or failed (when attempts are exhausted)."""
     now = time.time() if now is None else now

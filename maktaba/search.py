@@ -102,29 +102,47 @@ class MeilisearchClient:
         raise SearchError(f"meilisearch task {task_uid} timed out after {timeout}s")
 
     def ensure_index(self) -> None:
-        # Check/setup the index once per process; doing GET + PATCH /settings on
-        # every book caused a retry storm and starved Meilisearch's HTTP loop.
+        # Check/setup the index once per process; never block ingestion or every
+        # worker startup on a settings task queued behind heavy page indexing.
         key = (self.url, self.index)
         if self._index_ready or key in _INDEX_READY:
             self._index_ready = True
             return
+        marker = Path(os.environ.get("MAKTABA_MEILI_READY_FILE", "/data/maktaba/.meili-index-ready"))
+        marker_value = f"{self.url}|{self.index}"
+        try:
+            if marker.is_file() and marker.read_text(encoding="utf-8").strip() == marker_value:
+                _INDEX_READY.add(key)
+                self._index_ready = True
+                return
+        except OSError:
+            pass
+        created = False
         try:
             self._request("GET", f"/indexes/{self.index}", timeout=60)
-        except SearchError:
+        except SearchError as exc:
+            if "HTTP 404" not in str(exc):
+                raise
             task = self._request("POST", "/indexes", {"uid": self.index, "primaryKey": "id"}, timeout=60)
-            self.wait_task((task or {}).get("taskUid"))
-        settings = {
-            "searchableAttributes": ["title", "author", "text"],
-            "filterableAttributes": ["lang", "book_id", "source", "fann", "maslak", "content_source"],
-            "sortableAttributes": ["page"],
-            "rankingRules": ["words", "typo", "proximity", "attribute", "sort", "exactness"],
-            "pagination": {"maxTotalHits": 10000},
-            "typoTolerance": {"enabled": True},
-        }
-        task = self._request("PATCH", f"/indexes/{self.index}/settings", settings, timeout=60)
-        self.wait_task((task or {}).get("taskUid"))
+            self.wait_task((task or {}).get("taskUid"), timeout=60)
+            created = True
+        if created:
+            settings = {
+                "searchableAttributes": ["title", "author", "text"],
+                "filterableAttributes": ["lang", "book_id", "source", "fann", "maslak", "content_source"],
+                "sortableAttributes": ["page"],
+                "rankingRules": ["words", "typo", "proximity", "attribute", "sort", "exactness"],
+                "pagination": {"maxTotalHits": 10000},
+                "typoTolerance": {"enabled": True},
+            }
+            # 202 Accepted is enough; do not wait for the settings task to run.
+            self._request("PATCH", f"/indexes/{self.index}/settings", settings, timeout=60)
         _INDEX_READY.add(key)
         self._index_ready = True
+        try:
+            marker.write_text(marker_value + "\n", encoding="utf-8")
+        except OSError:
+            pass
 
     def upsert_pages(self, docs: List[Dict[str, Any]], wait: bool = True) -> int:
         if not docs:

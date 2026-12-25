@@ -832,7 +832,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--ocr-queue-target", type=int, default=0,
                         help="keep at most this many queued/leased OCR tasks (0 = use --ocr-limit)")
     parser.add_argument("--ocr-limit", type=int, default=20)
-    parser.add_argument("--ocr-chunk-pages", type=int, default=25)
+    parser.add_argument("--ocr-chunk-pages", type=int, default=8)
     parser.add_argument("--too-large-limit", type=int, default=50)
     parser.add_argument("--too-large-max-mb", type=float, default=150.0)
     parser.add_argument("--drive-limit", type=int, default=50)
