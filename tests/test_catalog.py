@@ -353,7 +353,9 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(data["books"][0]["book_id"], "namaz-ki-ahmiyat")
         data = self.get_json("/api/books?lang=ur&fann=fiqh&sort=title")
         self.assertEqual(data["total"], 4)
-        self.assertEqual(data["books"][0]["title"], "Bahar-e-Shariat")
+        # Readable archived copies are preferred at the top of catalog listings.
+        self.assertTrue(data["books"][0]["readable"])
+        self.assertEqual(data["books"][0]["book_id"], "namaz-ki-ahmiyat")
         data = self.get_json("/api/books?lang=ur&q=" + urllib.parse.quote("نماز"))
         readable = {b["book_id"]: b["readable"] for b in data["books"]}
         self.assertTrue(readable["namaz-ki-ahmiyat"])

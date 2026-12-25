@@ -363,11 +363,17 @@ def handle_chat(
             }
         if wants_download:
             start, end = _page_range(message, page_count)
-            url = f"/api/download?lang={lang}&id={urllib.parse.quote(bid, safe='')}&from={start}&to={end}&format=txt"
+            base_url = f"/api/download?lang={lang}&id={urllib.parse.quote(bid, safe='')}"
+            actions = [
+                {"label": f"Download EPUB — pages {start}–{end}", "kind": "download", "url": f"{base_url}&from={start}&to={end}&format=epub"},
+                {"label": f"Download text — pages {start}–{end}", "kind": "download", "url": f"{base_url}&from={start}&to={end}&format=txt"},
+            ]
+            if start == 1 and end == page_count:
+                actions.insert(0, {"label": f"Download full PDF — {title}", "kind": "download", "url": f"{base_url}&format=pdf"})
             return {
-                "reply": f"Prepared a text download of “{title}”, pages {start}–{end}. Click below to download it.",
+                "reply": f"Prepared downloads of “{title}”, pages {start}–{end}. Choose EPUB (Apple Books-friendly), text, or the full PDF if available.",
                 "intent": "download", "books": [_book_brief(book, True)],
-                "actions": [{"label": f"Download {title} (pages {start}–{end})", "kind": "download", "url": url}],
+                "actions": actions,
                 "quick_replies": [f"Read page {start} of {title}", f"Show sections of {title}"],
             }
         # read a page

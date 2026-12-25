@@ -139,6 +139,16 @@ def main() -> int:
     except OSError:
         pass
     df = run(["df", "-h", "/data"], 5)[1]
+    df_root = run(["df", "-h", "/"], 5)[1]
+    root_pct = 0
+    try:
+        for line in df_root.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 5:
+                root_pct = int(parts[4].rstrip("%"))
+                break
+    except Exception:
+        pass
     report_lines = [
         f"# OMP housekeeping report — {now.strftime('%Y-%m-%d %H:%M UTC')}",
         "",
@@ -157,6 +167,9 @@ def main() -> int:
     if notes:
         report_lines += ["", "## Auto-recovery actions"] + [f"- {n}" for n in notes]
     report_lines += ["", "## Disk (/data)", "```", df, "```"]
+    report_lines += [f"- Disk (/) — usage **{root_pct}%**", "```", df_root, "```"]
+    if root_pct >= 85:
+        report_lines += ["", f"**WARNING: root disk is {root_pct}% full — see docs/MIGRATION_AND_DISK.md**"]
     report = "\n".join(report_lines) + "\n"
     triage = omp_triage(report)
     report += "\n## OMP triage & request for more work\n\n" + triage + "\n"

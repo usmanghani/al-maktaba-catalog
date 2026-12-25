@@ -1183,3 +1183,18 @@ footer p { margin: .2rem 0; }
   .chat-open-btn { order: -1; flex: 1 1 100%; }
   .chat-panel { width: 100vw; border-inline-start: 0; }
 }
+
+/* Continuous-scroll reader page separators and download buttons */
+.reader-page-break {
+  margin: 1.6rem 0 .9rem;
+  padding-top: .55rem;
+  border-top: 1px dashed var(--border-strong);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: .72rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-align: center;
+  direction: ltr;
+}
+.actions .secondary-btn { text-decoration: none; display: inline-flex; align-items: center; }

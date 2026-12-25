@@ -9,6 +9,7 @@ User=ec2-user
 Group=ec2-user
 WorkingDirectory=/home/ec2-user/tool/omp-telegram
 Environment=HOME=/home/ec2-user
+Environment=PATH=/home/ec2-user/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-/home/ec2-user/.config/omp-telegram.env
 ExecStart=/home/ec2-user/tool/omp-telegram/omp-telegram --config /home/ec2-user/tool/omp-telegram/config.toml
 Restart=always

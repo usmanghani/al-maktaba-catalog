@@ -1381,11 +1381,15 @@
       el("dl", null, rows.flatMap(([dt, dd]) => [el("dt", { text: dt }), el("dd", { text: String(dd), dir: "auto" })])),
     ];
     if (canRead) {
+      const encLang = encodeURIComponent(lang);
+      const encId = encodeURIComponent(book.book_id);
       nodes.push(el("div", { class: "actions" }, [
         el("a", {
           class: "primary", href: "#", text: "Read online — our archived copy",
           onclick: (ev) => { ev.preventDefault(); openReader(lang, book.book_id); }
-        })
+        }),
+        el("a", { class: "secondary-btn", href: "/api/download?lang=" + encLang + "&id=" + encId + "&format=pdf", text: "Download PDF" }),
+        el("a", { class: "secondary-btn", href: "/api/download?lang=" + encLang + "&id=" + encId + "&format=epub", text: "Download EPUB" })
       ]));
     } else {
       nodes.push(el("p", { class: "archive-note", text: "Not in our archive yet" }));
@@ -1427,7 +1431,7 @@
 
   function openReader(lang, bookId, initialQ, initialPage) {
     closeModal();
-    state.reader = { lang, bookId, page: 1, pageCount: 1, q: initialQ || "", hasText: false };
+    state.reader = { lang, bookId, page: 1, pageCount: 1, q: initialQ || "", hasText: false, loadingNext: false, loadedPages: new Set() };
     resetReaderAudio();
     if (els.readerListen) { els.readerListen.disabled = true; els.readerListen.title = ""; }
     els.readerBackdrop.hidden = false;
@@ -1445,15 +1449,20 @@
     });
   }
 
-  async function loadReaderPage(page) {
+  async function loadReaderPage(page, options = {}) {
     if (!state.reader) return;
     const r = state.reader;
-    resetReaderAudio();
-    if (els.readerListen) { els.readerListen.disabled = true; els.readerListen.title = ""; }
+    const append = Boolean(options.append);
+    if (!append) {
+      resetReaderAudio();
+      if (els.readerListen) { els.readerListen.disabled = true; els.readerListen.title = ""; }
+    }
     const data = await api("/api/reader", { lang: r.lang, id: r.bookId, page });
     r.page = data.page;
     r.pageCount = data.page_count;
     r.meta = data.book;
+    if (!r.loadedPages) r.loadedPages = new Set();
+    r.loadedPages.add(data.page);
     els.readerTitle.textContent = data.book.title || data.book.book_id;
     els.readerTitle.dir = contentDirection(r.lang);
     els.readerTitle.lang = r.lang;
@@ -1462,7 +1471,8 @@
     els.readerAuthor.lang = r.lang;
     els.readerContent.dir = contentDirection(r.lang);
     els.readerContent.lang = r.lang;
-    els.readerContent.replaceChildren();
+    if (!append) els.readerContent.replaceChildren();
+    else els.readerContent.appendChild(el("div", { class: "reader-page-break", text: "Page " + data.page.toLocaleString() }));
     if (data.image_available) {
       const img = el("img", {
         class: "reader-page-image",
@@ -1491,7 +1501,7 @@
     els.readerPageBottom.textContent = "Page " + data.page.toLocaleString() + " / " + data.page_count.toLocaleString();
     els.readerPrev.disabled = !data.has_prev;
     els.readerNext.disabled = !data.has_next;
-    r.hasText = pageTextOk;
+    if (pageTextOk) r.hasText = true;
     if (els.readerCopyNote) els.readerCopyNote.textContent = "Reading archived copy";
     els.readerSource.textContent = data.book.source
       ? "Reading archived copy · Original source: " + labelFor(SOURCE_LABELS, data.book.source)
@@ -1501,8 +1511,29 @@
       els.readerListen.title = r.hasText ? "Listen to a continuous audiobook excerpt starting at this page" : "No readable text on this page";
     }
     localStorage.setItem(`maktaba:progress:${r.lang}:${r.bookId}`, String(data.page));
-    els.readerContent.scrollTop = 0;
-    els.readerBackdrop.scrollTop = 0;
+    if (!append) {
+      els.readerContent.scrollTop = 0;
+      els.readerBackdrop.scrollTop = 0;
+    }
+    // Continuous scroll: fill the viewport when a page is shorter than the
+    // reader, and let the scroll handler append further pages lazily.
+    if (data.has_next && els.readerContent.scrollHeight <= els.readerContent.clientHeight + 80) {
+      setTimeout(() => { loadMoreReader(); }, 80);
+    }
+  }
+
+  async function loadMoreReader() {
+    const r = state.reader;
+    if (!r || r.loadingNext || r.page >= r.pageCount) return;
+    r.loadingNext = true;
+    try {
+      await loadReaderPage(r.page + 1, { append: true });
+    } catch (err) {
+      // Keep the current page usable; show the failure subtly.
+      els.readerPageBottom.textContent = "Could not load next page: " + err.message;
+    } finally {
+      r.loadingNext = false;
+    }
   }
 
   async function readerSearch(q) {
@@ -1609,6 +1640,13 @@
     });
     els.readerPrev.addEventListener("click", () => { if (state.reader && state.reader.page > 1) loadReaderPage(state.reader.page - 1); });
     els.readerNext.addEventListener("click", () => { if (state.reader && state.reader.page < state.reader.pageCount) loadReaderPage(state.reader.page + 1); });
+    els.readerContent.addEventListener("scroll", () => {
+      const r = state.reader;
+      if (!r || r.loadingNext || r.page >= r.pageCount) return;
+      if (els.readerContent.scrollTop + els.readerContent.clientHeight >= els.readerContent.scrollHeight - 420) {
+        loadMoreReader();
+      }
+    });
     els.readerClose.addEventListener("click", closeReader);
     els.readerBack.addEventListener("click", closeReader);
     els.readerFontDown.addEventListener("click", () => { state.readerFont -= 0.1; applyReaderFont(); });

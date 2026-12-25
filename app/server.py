@@ -17,6 +17,7 @@ import mimetypes
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import threading
 import traceback
@@ -387,6 +388,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
             readable_keys = self.library.keys(lang)
             for book in result["books"]:
                 book["readable"] = book["book_id"] in readable_keys
+            # Prefer books that have an archived, readable copy in our library.
+            result["books"].sort(key=lambda b: (0 if b.get("readable") else 1, -int(b.get("downloads") or 0)))
             self._json(result)
             return
         if path == "/api/book":
@@ -614,8 +617,34 @@ class CatalogHandler(BaseHTTPRequestHandler):
         if end - start + 1 > 1000:
             raise ValueError("download range is limited to 1000 pages")
         fmt = (self._param(query, "format") or "txt").lower()
-        if fmt not in ("txt", "md"):
-            raise ValueError("format must be txt or md")
+        if fmt not in ("txt", "md", "epub", "pdf"):
+            raise ValueError("format must be txt, md, epub or pdf")
+        title = str(book.get("title") or book_id)
+        author = str(book.get("author") or "")
+        if fmt == "pdf":
+            if start != 1 or end != page_count:
+                raise ValueError("PDF is available for the full book; use epub or txt for page ranges")
+            s3_key = str(book.get("original_key") or "")
+            if not s3_key:
+                raise ValueError("archived PDF is not available for this book")
+            bucket = os.environ.get("MAKTABA_BUCKET", "usmanghani-agentfs")
+            try:
+                proc = subprocess.run(
+                    ["aws", "s3", "presign", f"s3://{bucket}/{s3_key}", "--expires-in", "300"],
+                    capture_output=True, text=True, timeout=12,
+                )
+                location = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
+                if proc.returncode != 0 or not location.startswith("http"):
+                    raise RuntimeError(proc.stderr.strip()[:200] or "presign failed")
+            except Exception as exc:
+                raise RuntimeError(f"PDF download unavailable: {exc}")
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         from maktaba import text as textlib
         pages = []
         for page_no in range(start, end + 1):
@@ -623,9 +652,18 @@ class CatalogHandler(BaseHTTPRequestHandler):
             if obj and obj.get("text"):
                 cleaned = textlib.clean_page_text(str(obj.get("text") or ""), lang)
                 if cleaned:
-                    pages.append(cleaned)
-        title = str(book.get("title") or book_id)
-        author = str(book.get("author") or "")
+                    pages.append((page_no, cleaned))
+        if fmt == "epub":
+            from maktaba.ebook import build_epub
+            body = build_epub(title, author, lang, pages, identifier=f"maktaba:{lang}:{book_id}:{start}-{end}")
+            safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{lang}-{book_id}-{start}-{end}")[:120].strip("-") or "maktaba-download"
+            self._send(200, body, "application/epub+zip", extra={
+                "Content-Disposition": f'attachment; filename="{safe}.epub"',
+                "X-Robots-Tag": "noindex, nofollow, noarchive",
+            })
+            return
+        # txt / md
+        page_texts = [p[1] for p in pages]
         if fmt == "md":
             header = f"# {title}\n\n"
             if author:
@@ -636,7 +674,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
             if author:
                 header += f"{author}\n"
             header += f"Pages {start}-{end} of {page_count}\n\n"
-        body = (header + "\n\n".join(pages)).encode("utf-8")
+        body = (header + "\n\n".join(page_texts)).encode("utf-8")
         safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{lang}-{book_id}-{start}-{end}")[:120].strip("-") or "maktaba-download"
         filename = f"{safe}.{fmt}"
         content_type = "text/markdown; charset=utf-8" if fmt == "md" else "text/plain; charset=utf-8"
