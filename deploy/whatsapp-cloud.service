@@ -1,0 +1,21 @@
+[Unit]
+Description=Official WhatsApp Cloud API webhook adapter for OMP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+Environment=HOME=/home/ec2-user
+Environment=PATH=/home/ec2-user/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/home/ec2-user/.config/whatsapp-cloud.env
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/integrations/whatsapp_cloud.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
