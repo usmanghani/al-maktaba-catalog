@@ -8,6 +8,7 @@ User=ec2-user
 Group=ec2-user
 WorkingDirectory=/data/work/al-maktaba-catalog
 Environment=MAKTABA_DB=/data/maktaba/catalog.sqlite
+EnvironmentFile=/data/maktaba/secrets/web_auth.env
 ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/app/server.py --db /data/maktaba/catalog.sqlite --host 0.0.0.0 --port 8080
 Restart=on-failure
 RestartSec=3

@@ -8,6 +8,8 @@ Standard library only (no dependencies). Run:
 from __future__ import annotations
 
 import argparse
+import base64
+import hmac
 import importlib
 import hashlib
 import json
@@ -128,7 +130,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         # Full-text reader/search payloads are for interactive reading, not bulk indexing.
         # Public catalog metadata/SSR pages remain indexable; see /robots.txt and /llms.txt.
         if (self.path.startswith("/api/reader") or self.path.startswith("/api/library/search")
-                or self.path.startswith("/api/page-image") or self.path.startswith("/api/notebook/export")):
+                or self.path.startswith("/api/page-image") or self.path.startswith("/api/notebook/export")
+                or self.path.startswith("/api/chat") or self.path.startswith("/api/download")):
             self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
         if extra:
             for key, value in extra.items():
@@ -222,6 +225,39 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return default
         return values[0]
 
+    def _auth_configured(self) -> bool:
+        return bool(os.environ.get("MAKTABA_AUTH_PASSWORD"))
+
+    def _is_authorized(self) -> bool:
+        if not self._auth_configured():
+            return True
+        path = urlsplit(self.path).path
+        if path in ("/api/health", "/robots.txt"):
+            return True
+        expected_user = os.environ.get("MAKTABA_AUTH_USER", "maktaba")
+        expected_pass = os.environ.get("MAKTABA_AUTH_PASSWORD", "")
+        header = self.headers.get("Authorization") or ""
+        if not header.lower().startswith("basic "):
+            return False
+        try:
+            raw = base64.b64decode(header.split(None, 1)[1].strip()).decode("utf-8")
+            user, sep, password = raw.partition(":")
+        except Exception:
+            return False
+        if not sep:
+            return False
+        return hmac.compare_digest(user, expected_user) and hmac.compare_digest(password, expected_pass)
+
+    def _require_auth(self) -> bool:
+        if self._is_authorized():
+            return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="Al-Maktaba", charset="UTF-8"')
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        return False
+
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -234,6 +270,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._require_auth():
+            return
         parts = urlsplit(self.path)
         path = parts.path
         query = parse_qs(parts.query, keep_blank_values=True)
@@ -253,11 +291,15 @@ class CatalogHandler(BaseHTTPRequestHandler):
             self._error(500, "internal server error")
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._require_auth():
+            return
         parts = urlsplit(self.path)
         path = parts.path
         try:
             if path == "/api/profile":
                 self._handle_profile_post()
+            elif path == "/api/chat":
+                self._handle_chat_post()
             elif path == "/mcp":
                 self._handle_mcp_post()
             elif path.startswith("/api/"):
@@ -290,6 +332,9 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/notebook/export":
             self._handle_notebook_export(query)
+            return
+        if path == "/api/download":
+            self._handle_download(query)
             return
         if path == "/api/mcp/discover":
             self._handle_mcp_discover()
@@ -526,6 +571,79 @@ class CatalogHandler(BaseHTTPRequestHandler):
             self._json(author)
             return
         self._error(404, "unknown API endpoint")
+
+    def _handle_chat_post(self) -> None:
+        body = self._read_json(64 * 1024)
+        if not isinstance(body, dict):
+            raise ValueError("JSON object required")
+        message = str(body.get("message") or "").strip()
+        if not message:
+            raise ValueError("message is required")
+        if len(message) > 2000:
+            raise ValueError("message must be at most 2000 characters")
+        lang = str(body.get("lang") or self._cookie_lang() or "ur").lower()
+        if lang not in SUPPORTED_LANGS:
+            lang = "ur"
+        history = body.get("history") if isinstance(body.get("history"), list) else []
+        from maktaba.chat import handle_chat
+        result = handle_chat(
+            message, lang, self.catalog, self.library,
+            history=history[-8:], base_url=self._base_url(),
+        )
+        self._json(result)
+
+    def _handle_download(self, query: Dict[str, list]) -> None:
+        lang = (self._param(query, "lang") or "").strip().lower()
+        if lang not in SUPPORTED_LANGS:
+            raise ValueError("lang must be ur, ar, en or hi")
+        book_id = (self._param(query, "id") or self._param(query, "book_id") or "").strip()
+        if not book_id:
+            raise ValueError("id is required")
+        book = self.library.get_book(lang, book_id)
+        if not book:
+            self._error(404, "book is not available in the archived library")
+            return
+        page_count = max(1, int(book.get("page_count") or 1))
+        try:
+            start = int(self._param(query, "from") or self._param(query, "page") or "1")
+            end = int(self._param(query, "to") or str(page_count))
+        except ValueError:
+            raise ValueError("from and to must be integers")
+        start = max(1, min(start, page_count))
+        end = max(start, min(end, page_count))
+        if end - start + 1 > 1000:
+            raise ValueError("download range is limited to 1000 pages")
+        fmt = (self._param(query, "format") or "txt").lower()
+        if fmt not in ("txt", "md"):
+            raise ValueError("format must be txt or md")
+        from maktaba import text as textlib
+        pages = []
+        for page_no in range(start, end + 1):
+            obj = self.library.get_page(lang, book_id, page_no)
+            if obj and obj.get("text"):
+                cleaned = textlib.clean_page_text(str(obj.get("text") or ""), lang)
+                if cleaned:
+                    pages.append(cleaned)
+        title = str(book.get("title") or book_id)
+        author = str(book.get("author") or "")
+        if fmt == "md":
+            header = f"# {title}\n\n"
+            if author:
+                header += f"*{author}*\n\n"
+            header += f"Pages {start}–{end} of {page_count} · Al-Maktaba Library\n\n---\n\n"
+        else:
+            header = f"{title}\n"
+            if author:
+                header += f"{author}\n"
+            header += f"Pages {start}-{end} of {page_count}\n\n"
+        body = (header + "\n\n".join(pages)).encode("utf-8")
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{lang}-{book_id}-{start}-{end}")[:120].strip("-") or "maktaba-download"
+        filename = f"{safe}.{fmt}"
+        content_type = "text/markdown; charset=utf-8" if fmt == "md" else "text/plain; charset=utf-8"
+        self._send(200, body, content_type, extra={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Robots-Tag": "noindex, nofollow, noarchive",
+        })
 
     def _handle_profile_post(self) -> None:
         data = self._read_json(max_bytes=64 * 1024)

@@ -68,8 +68,138 @@
     podcastEpisodes: $("#podcastEpisodes"),
     readerListen: $("#readerListen"), readerAudioWrap: $("#readerAudioWrap"),
     readerAudio: $("#readerAudio"), readerAudioStatus: $("#readerAudioStatus"),
-    readerCopyNote: $("#readerCopyNote")
+    readerCopyNote: $("#readerCopyNote"),
+    chatOpenBtn: $("#chatOpenBtn"), chatBackdrop: $("#chatBackdrop"), chatPanel: $("#chatPanel"),
+    chatClose: $("#chatClose"), chatMessages: $("#chatMessages"), chatQuick: $("#chatQuick"),
+    chatForm: $("#chatForm"), chatInput: $("#chatInput"), chatSend: $("#chatSend")
   };
+
+  const chatState = { started: false, busy: false, history: [] };
+
+  function appendChatMessage(role, text, actions) {
+    if (!els.chatMessages) return null;
+    const bubble = el("div", { class: "chat-msg " + role, text: text || "" });
+    if (actions && actions.length) {
+      const wrap = el("div", { class: "chat-actions" });
+      for (const action of actions) {
+        wrap.appendChild(el("button", {
+          type: "button", class: "chat-action", text: action.label || "Open",
+          onclick: () => handleChatAction(action)
+        }));
+      }
+      bubble.appendChild(wrap);
+    }
+    els.chatMessages.appendChild(bubble);
+    els.chatMessages.scrollTop = els.chatMessages.scrollHeight;
+    return bubble;
+  }
+
+  function renderChatQuick(items) {
+    if (!els.chatQuick) return;
+    els.chatQuick.replaceChildren();
+    for (const item of (items || [])) {
+      els.chatQuick.appendChild(el("button", {
+        type: "button", text: item,
+        onclick: () => sendChatMessage(item)
+      }));
+    }
+  }
+
+  function openChat() {
+    if (!els.chatBackdrop) return;
+    els.chatBackdrop.hidden = false;
+    if (!chatState.started) {
+      chatState.started = true;
+      appendChatMessage("assistant",
+        "Assalamu alaikum! I’m your library guide. I can run guided tours, find books, read pages, show sections, download text, and open today’s audiobook. What are you looking for?");
+      renderChatQuick([
+        "Guide me through Fiqh",
+        "Guide me through Hadith",
+        "Find a book about prayer",
+        "Today's audiobook"
+      ]);
+    }
+    setTimeout(() => { try { els.chatInput.focus(); } catch (e) {} }, 40);
+  }
+
+  function closeChat() {
+    if (els.chatBackdrop) els.chatBackdrop.hidden = true;
+  }
+
+  async function handleChatAction(action) {
+    if (!action) return;
+    const kind = action.kind;
+    if (kind === "reader") {
+      closeChat();
+      openReader(action.lang || state.lang, action.book_id, null, action.page || 1);
+    } else if (kind === "book") {
+      closeChat();
+      try {
+        const data = await api("/api/book", { lang: action.lang || state.lang, id: action.book_id });
+        openBook(data);
+      } catch (err) {
+        els.summary.textContent = "Could not open book: " + err.message;
+      }
+    } else if (kind === "search") {
+      closeChat();
+      state.q = action.query || "";
+      state.searchMode = "catalog";
+      state.readableOnly = false;
+      state.offset = 0;
+      if (els.search) els.search.value = state.q;
+      if (els.searchMode) els.searchMode.value = "catalog";
+      if (els.readableOnly) els.readableOnly.checked = false;
+      resetLibraryState();
+      await loadBooks();
+      const target = document.querySelector(".browse-head");
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (kind === "download") {
+      window.open(action.url, "_blank", "noopener");
+    } else if (kind === "daily") {
+      closeChat();
+      const target = document.getElementById("dailySection");
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (kind === "browse") {
+      closeChat();
+      const target = document.querySelector(".browse-head");
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (kind === "chat" && action.message) {
+      await sendChatMessage(action.message);
+    }
+  }
+
+  async function sendChatMessage(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text || chatState.busy) return;
+    chatState.busy = true;
+    if (els.chatSend) els.chatSend.disabled = true;
+    appendChatMessage("user", text);
+    renderChatQuick([]);
+    const loading = appendChatMessage("assistant loading", "Thinking…");
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, lang: state.lang, history: chatState.history })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+      if (loading) loading.remove();
+      appendChatMessage("assistant", data.reply || "(no reply)", data.actions || []);
+      renderChatQuick(data.quick_replies || []);
+      chatState.history.push({ role: "user", content: text });
+      chatState.history.push({ role: "assistant", content: data.reply || "" });
+      chatState.history = chatState.history.slice(-8);
+    } catch (err) {
+      if (loading) loading.remove();
+      appendChatMessage("assistant", "Sorry, I couldn’t answer that: " + (err.message || err));
+    } finally {
+      chatState.busy = false;
+      if (els.chatSend) els.chatSend.disabled = false;
+      els.chatInput.value = "";
+      try { els.chatInput.focus(); } catch (e) {}
+    }
+  }
 
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
@@ -1450,6 +1580,15 @@
 
   function wireEvents() {
     setupInstallPrompt();
+    if (els.chatOpenBtn) els.chatOpenBtn.addEventListener("click", openChat);
+    if (els.chatClose) els.chatClose.addEventListener("click", closeChat);
+    if (els.chatBackdrop) els.chatBackdrop.addEventListener("click", (ev) => {
+      if (ev.target === els.chatBackdrop) closeChat();
+    });
+    if (els.chatForm) els.chatForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      sendChatMessage(els.chatInput.value);
+    });
     els.search.addEventListener("input", debounce(() => {
       state.q = els.search.value.trim();
       resetPagingAndLoad();
@@ -1564,7 +1703,8 @@
     }
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
-        if (!els.readerBackdrop.hidden) closeReader();
+        if (!els.chatBackdrop.hidden) closeChat();
+        else if (!els.readerBackdrop.hidden) closeReader();
         else if (!els.modalBackdrop.hidden) closeModal();
       }
     });

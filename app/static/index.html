@@ -28,6 +28,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <button type="button" id="chatOpenBtn" class="chat-open-btn" aria-label="Open the library guide chat">✦ Ask the Library</button>
       <button type="button" id="installBtn" class="install-btn" hidden aria-label="Install Al-Maktaba app">Install app</button>
       <div class="langs" id="languageTabs" role="tablist" aria-label="Language"></div>
     </div>
@@ -187,6 +188,28 @@
         <span id="readerPageBottom"></span>
       </footer>
     </article>
+  </div>
+
+  <div class="chat-backdrop" id="chatBackdrop" hidden>
+    <aside class="chat-panel" id="chatPanel" role="dialog" aria-modal="true" aria-labelledby="chatTitle">
+      <header class="chat-head">
+        <div class="chat-head-title">
+          <span class="chat-spark" aria-hidden="true">✦</span>
+          <div>
+            <h2 id="chatTitle">Ask the Library</h2>
+            <p>Guided tours, book search, reading, sections, downloads and audiobooks</p>
+          </div>
+        </div>
+        <button type="button" id="chatClose" class="chat-close" aria-label="Close chat">×</button>
+      </header>
+      <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+      <div class="chat-quick" id="chatQuick" aria-label="Suggested prompts"></div>
+      <form class="chat-form" id="chatForm" autocomplete="off">
+        <input id="chatInput" type="text" maxlength="2000" placeholder="Ask for a book, topic, page, or guided tour…" aria-label="Message the library guide">
+        <button type="submit" id="chatSend">Send</button>
+      </form>
+      <p class="chat-hint">Tip: “guide me through Fiqh”, “show sections of <book>”, “read page 5 of <book>”, “download pages 1–20 of <book>”.</p>
+    </aside>
   </div>
 
   <script src="/static/app.js"></script>

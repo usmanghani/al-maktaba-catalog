@@ -1,0 +1,19 @@
+[Unit]
+Description=omp-telegram bridge (Telegram <-> OMP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/home/ec2-user/tool/omp-telegram
+Environment=HOME=/home/ec2-user
+EnvironmentFile=-/home/ec2-user/.config/omp-telegram.env
+ExecStart=/home/ec2-user/tool/omp-telegram/omp-telegram --config /home/ec2-user/tool/omp-telegram/config.toml
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
