@@ -128,9 +128,11 @@ class Library:
                 (lang, book_id, page),
             ).fetchone()
         content_source = book.get("content_source") or ""
-        image_available = content_source in ("vlm_ocr", "ocr")
         s3_prefix = book.get("s3_prefix") or ""
-        image_key = f"{s3_prefix}/pages/page-{page:04d}.jpg" if image_available and s3_prefix else None
+        # All archived books have a PDF in S3; non-OCR page images are rendered
+        # lazily by /api/page-image and cached under the same pages/ prefix.
+        image_available = bool(s3_prefix and (book.get("original_key") or content_source in ("vlm_ocr", "ocr")))
+        image_key = f"{s3_prefix}/pages/page-{page:04d}.jpg" if image_available else None
         return {
             "book": book,
             "page": page,

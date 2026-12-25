@@ -546,10 +546,20 @@ class CatalogHandler(BaseHTTPRequestHandler):
             agentfs_root = Path(os.environ.get("MAKTABA_AGENTFS_ROOT", "/data/agentfs")).resolve()
             image_path = (agentfs_root / image_key).resolve()
             if agentfs_root not in image_path.parents or not image_path.is_file():
-                self._error(404, "page image not found")
-                return
+                # Non-OCR books have PDF only: render the requested page on demand
+                # from the archived PDF into S3/pages/page-NNNN.jpg + local mirror.
+                from maktaba.page_render import ensure_page_image
+                book = data.get("book") or self.library.get_book(lang, book_id)
+                rendered = ensure_page_image(lang, book_id, page, book or {}) if book else None
+                if rendered is None or not rendered.is_file():
+                    self._error(404, "page image not available for this book")
+                    return
+                image_path = rendered
             body = image_path.read_bytes()
-            self._send(200, body, "image/jpeg", extra={"X-Robots-Tag": "noindex, nofollow, noarchive"})
+            self._send(200, body, "image/jpeg", extra={
+                "X-Robots-Tag": "noindex, nofollow, noarchive",
+                "Cache-Control": "private, max-age=3600",
+            })
             return
         if path == "/api/reader/search":
             lang = self._param(query, "lang", "ur") or "ur"

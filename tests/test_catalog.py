@@ -456,8 +456,9 @@ class LibraryUnitTests(unittest.TestCase):
         self.assertEqual(book["title"], "نماز کی اہمیت")
         page = self.lib.get_page("ur", "namaz-ki-ahmiyat", 1)
         self.assertEqual(page["has_next"], True)
-        self.assertFalse(page["image_available"])
-        self.assertIsNone(page["image_key"])
+        # Archived PDFs get an image key; /api/page-image renders non-OCR pages lazily.
+        self.assertTrue(page["image_available"])
+        self.assertTrue(str(page["image_key"]).endswith("/pages/page-0001.jpg"))
         with self.assertRaises(ValueError):
             self.lib.get_page("ur", "namaz-ki-ahmiyat", 0)
         self.assertEqual(Library(str(self.tmp / "missing.sqlite")).count(), 0)
