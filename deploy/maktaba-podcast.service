@@ -4,6 +4,8 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+Environment=MAKTABA_TTS_PROVIDER=openrouter
+Environment=MAKTABA_TTS_DAILY_BUDGET_USD=1.5
 Type=oneshot
 User=ec2-user
 Group=ec2-user

@@ -48,8 +48,8 @@ isolation, public sharing, token rotation/revoke, MCP/A2A, LLM tool loop), and l
 - LLM/TTS calls depend on the OpenRouter key balance; per-call usage logging is in place for TTS
   (`/data/maktaba/tts-usage.jsonl`), LLM tool calls are capped to 7 loop iterations but usage is
   not yet persisted per user.
-- Daily podcast pre-generation still uses legacy edge-tts (not modern OpenRouter TTS) to avoid
-  uncontrolled daily spend; feed/public access and metadata are live.
+- Daily podcast pre-generation now uses modern OpenRouter TTS with a $1.50/day cap and
+  automatic edge-tts fallback when the cap is hit; interactive TTS is streaming/on-demand.
 
 ## Pipeline throughput estimate (after commit ccf055e + decoupling fixes)
 

@@ -105,14 +105,14 @@ Interactive TTS is configured with `MAKTABA_TTS_PROVIDER=openrouter` in
 Voice mapping (keeps male/female voice contract from profile):
 - `en`: Microsoft `microsoft/mai-voice-2.1-flash` — `en-US-Ethan` (male) / `en-US-Iris` (female)
 - `hi`: same model — `hi-IN-Arjun` / `hi-IN-Kavya`
-- `ur` / `ar`: ElevenLabs `elevenlabs/eleven-v3` — `george` / `sarah`
+- `ur` / `ar`: Google `google/gemini-3.8-flash-tts` — `Puck` (male) / `Kore` (female), wav converted to mp3 with bundled ffmpeg (~4x cheaper than ElevenLabs, measured ~$0.0000213/char vs $0.00008/char)
 
 - `/api/tts` (auth) synthesizes on demand and caches the MP3 by hash.
 - `/api/tts/stream?text=...` or `?book_id=...&page=...` streams chunked MP3 from the provider (no full-file prebuild).
-- Every call logs metadata (model/voice/lang/chars/bytes/latency/ok, never text) to `/data/maktaba/tts-usage.jsonl` so OpenRouter spend can be monitored.
+- Every call logs metadata (model/voice/lang/chars/bytes/latency/ok/est_cost_usd, never text) to `/data/maktaba/tts-usage.jsonl`; per-day spend cap is enforced via `MAKTABA_TTS_DAILY_BUDGET_USD` (catalog service 2.0, daily podcast service 1.5) with edge-tts fallback when exceeded.
 - Failure falls back to legacy `edge-tts` (`MAKTABA_TTS_FALLBACK_EDGE=1`).
-- Daily podcast generation (`maktaba-podcast.timer`, 03:05 UTC) remains pre-generated with the legacy edge-tts service configuration (that service does not load the OAuth env file) to avoid uncontrolled daily cost; migrating daily episodes to modern TTS/on-demand is an open cost/production decision.
-- OpenRouter speech catalog also has `qwen/qwen-audio-3.1-tts-flash` (explicit `*_ur`, `*_ar`, `*_hi` voices but only one voice per language; gender enforcement would be incomplete) and Gemini TTS (wav/pcm) for future tuning.
+- Daily podcast generation (`maktaba-podcast.timer`, 03:05 UTC) now uses the same modern OpenRouter TTS provider with a **$1.50/day** cap (falls back to edge-tts when exceeded). Daily pre-generation remains only because podcast apps require stored RSS enclosures; interactive TTS is on-demand/streaming via `/api/tts/stream` with no prebuild. Estimated all-8-language/gender daily generation at ~6k chars/episode is ~$0.87/day at measured provider rates (en/hi MAI ~$15/M chars; ur/ar Gemini ~$21/M chars).
+- Cost comparison measured from OpenRouter generation records: MAI Voice 2.1 Flash ~$15 per 1M chars (English/Hindi, ~0.4–0.6s for 30–40 chars), Gemini 3.8 Flash TTS ~$21.3 per 1M chars (Urdu/Arabic, ~2.0–2.6s), ElevenLabs v3 ~$80 per 1M chars (~1.3s). Qwen 3.1 TTS Flash is cheaper but publishes only one voice per language (no male/female enforcement). All selected models support streaming `stream_format: audio`; `/api/tts/stream` streams chunked audio and returns audio/mpeg or audio/wav accordingly.
 
 ## Podcast subscription feeds
 

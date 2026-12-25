@@ -2,7 +2,8 @@
 
 Endpoint: POST https://openrouter.ai/api/v1/audio/speech (OpenAI-compatible).
 Uses Microsoft MAI Voice 2.1 Flash for English/Hindi (cheap, low-latency, gendered
-voices) and ElevenLabs Eleven v3 for Urdu/Arabic (70+ languages, gendered voices).
+voices) and Gemini 3.8 Flash TTS for Urdu/Arabic (~4x cheaper than ElevenLabs, gendered
+voices Puck/Kore, wav converted to mp3 with bundled ffmpeg).
 Every call logs only metadata (no text) to /data/maktaba/tts-usage.jsonl so
 inference spend can be monitored.
 """
@@ -22,14 +23,24 @@ MODEL_MAP: Dict[str, Dict[str, str]] = {
         "model": "microsoft/mai-voice-2.1-flash",
         "male": "en-US-Ethan:MAI-Voice-2.1-Flash",
         "female": "en-US-Iris:MAI-Voice-2.1-Flash",
+        "format": "mp3",
     },
     "hi": {
         "model": "microsoft/mai-voice-2.1-flash",
         "male": "hi-IN-Arjun:MAI-Voice-2.1-Flash",
         "female": "hi-IN-Kavya:MAI-Voice-2.1-Flash",
+        "format": "mp3",
     },
-    "ar": {"model": "elevenlabs/eleven-v3", "male": "george", "female": "sarah"},
-    "ur": {"model": "elevenlabs/eleven-v3", "male": "george", "female": "sarah"},
+    # Gemini 3.8 Flash TTS is ~4x cheaper than ElevenLabs for Urdu/Arabic and
+    # provides gendered voices (Puck male / Kore female) with native wav output.
+    "ar": {"model": "google/gemini-3.8-flash-tts", "male": "Puck", "female": "Kore", "format": "wav"},
+    "ur": {"model": "google/gemini-3.8-flash-tts", "male": "Puck", "female": "Kore", "format": "wav"},
+}
+# Approximate USD per character (measured from OpenRouter generation costs 2026-12-25).
+COST_PER_CHAR = {
+    "microsoft/mai-voice-2.1-flash": 0.000015,
+    "google/gemini-3.8-flash-tts": 0.0000213,
+    "elevenlabs/eleven-v3": 0.00008,
 }
 
 
@@ -56,7 +67,43 @@ def voice_for(lang: str, gender: str) -> Dict[str, str]:
         "gender": normalized,
         "model": os.environ.get("MAKTABA_TTS_MODEL") or entry["model"],
         "voice": entry[normalized],
+        "format": entry.get("format") or "mp3",
     }
+
+
+def _cost_for(info: Dict[str, Any], chars: int) -> float:
+    rate = COST_PER_CHAR.get(str(info.get("model") or ""), 0.000025)
+    return round(rate * chars, 8)
+
+
+def _daily_spend() -> float:
+    path = Path(os.environ.get("MAKTABA_TTS_USAGE_LOG", "/data/maktaba/tts-usage.jsonl"))
+    if not path.is_file():
+        return 0.0
+    import datetime as _dt
+    today = _dt.datetime.now(_dt.timezone.utc).date().isoformat()
+    total = 0.0
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines()[-2000:]:
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            ts = float(row.get("ts") or 0)
+            day = time.strftime("%Y-%m-%d", time.gmtime(ts))
+            if day == today and row.get("ok"):
+                total += float(row.get("est_cost_usd") or 0)
+    except OSError:
+        return 0.0
+    return total
+
+
+def _check_budget(info: Dict[str, Any], chars: int) -> float:
+    est = _cost_for(info, chars)
+    budget = float(os.environ.get("MAKTABA_TTS_DAILY_BUDGET_USD", "0") or 0)
+    if budget > 0 and _daily_spend() + est > budget:
+        raise SpeechError(f"daily TTS budget exceeded (${budget:.2f}); falling back")
+    return est
 
 
 def _payload(text: str, lang: str, gender: str, *, stream: bool = False) -> Dict[str, Any]:
@@ -65,14 +112,14 @@ def _payload(text: str, lang: str, gender: str, *, stream: bool = False) -> Dict
         "model": info["model"],
         "input": text,
         "voice": info["voice"],
-        "response_format": "mp3",
+        "response_format": info.get("format") or "mp3",
     }
     if stream:
         body["stream_format"] = "audio"
     return body
 
 
-def _log_usage(info: Dict[str, Any], chars: int, out_bytes: int, ok: bool, elapsed: float) -> None:
+def _log_usage(info: Dict[str, Any], chars: int, out_bytes: int, ok: bool, elapsed: float, est_cost: Optional[float] = None) -> None:
     path = Path(os.environ.get("MAKTABA_TTS_USAGE_LOG", "/data/maktaba/tts-usage.jsonl"))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,6 +128,7 @@ def _log_usage(info: Dict[str, Any], chars: int, out_bytes: int, ok: bool, elaps
                 "ts": time.time(), "provider": "openrouter", "model": info.get("model"),
                 "lang": info.get("lang"), "gender": info.get("gender"), "voice": info.get("voice"),
                 "chars": int(chars), "bytes": int(out_bytes), "ok": bool(ok), "elapsed": round(elapsed, 2),
+                "est_cost_usd": round(float(est_cost), 8) if est_cost is not None else _cost_for(info, chars),
             }) + "\n")
     except OSError:
         pass
@@ -94,6 +142,7 @@ def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, An
     if len(cleaned) > max_chars:
         raise SpeechError(f"text too long for TTS ({len(cleaned)} > {max_chars} characters)")
     info = voice_for(lang, gender)
+    est_cost = _check_budget(info, len(cleaned))
     body = _payload(cleaned, lang, gender)
     out = Path(out_path)
     if out.exists() and out.is_dir():
@@ -107,7 +156,8 @@ def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, An
         method="POST",
     )
     t0 = time.time()
-    tmp = out.with_name(out.name + f".{os.getpid()}.tmp")
+    fmt = info.get("format") or "mp3"
+    tmp = out.with_name(out.name + f".{os.getpid()}.tmp" + ("." + fmt if fmt != "mp3" else ""))
     try:
         with urllib.request.urlopen(req, timeout=float(os.environ.get("MAKTABA_TTS_TIMEOUT", "120"))) as resp:
             ctype = resp.headers.get("Content-Type") or ""
@@ -124,11 +174,29 @@ def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, An
                     total += len(chunk)
             if total <= 0:
                 raise SpeechError("TTS API returned empty audio")
-        os.replace(tmp, out)
-        _log_usage(info, len(cleaned), total, True, time.time() - t0)
+        if fmt == "mp3":
+            os.replace(tmp, out)
+        else:
+            # Convert wav to mp3 with the bundled ffmpeg binary.
+            import subprocess
+            import imageio_ffmpeg
+            ff = imageio_ffmpeg.get_ffmpeg_exe()
+            conv = subprocess.run(
+                [ff, "-y", "-i", str(tmp), "-codec:a", "libmp3lame", "-qscale:a", "4", str(out)],
+                capture_output=True, text=True, timeout=60,
+            )
+            if conv.returncode != 0 or not out.is_file() or out.stat().st_size <= 0:
+                raise SpeechError(f"audio conversion failed: {conv.stderr[-200:]}")
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            total = out.stat().st_size
+        _log_usage(info, len(cleaned), total, True, time.time() - t0, est_cost)
         return {
             "path": str(out), "voice": info["voice"], "gender": info["gender"], "lang": info["lang"],
             "chars": len(cleaned), "bytes": total, "model": info["model"], "provider": "openrouter",
+            "est_cost_usd": est_cost,
         }
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -136,10 +204,10 @@ def synthesize(text: str, lang: str, gender: str, out_path: str) -> Dict[str, An
             detail = exc.read().decode("utf-8", "replace")[:400]
         except Exception:
             pass
-        _log_usage(info, len(cleaned), 0, False, time.time() - t0)
+        _log_usage(info, len(cleaned), 0, False, time.time() - t0, est_cost)
         raise SpeechError(f"TTS HTTP {exc.code}: {detail}") from exc
     except Exception as exc:
-        _log_usage(info, len(cleaned), 0, False, time.time() - t0)
+        _log_usage(info, len(cleaned), 0, False, time.time() - t0, est_cost)
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
@@ -158,6 +226,7 @@ def stream_speech(text: str, lang: str, gender: str) -> Iterator[bytes]:
     if len(cleaned) > max_chars:
         raise SpeechError(f"text too long for TTS ({len(cleaned)} > {max_chars} characters)")
     info = voice_for(lang, gender)
+    est_cost = _check_budget(info, len(cleaned))
     body = _payload(cleaned, lang, gender, stream=True)
     url = (os.environ.get("MAKTABA_TTS_URL") or DEFAULT_URL).strip()
     key = _key()
@@ -180,9 +249,14 @@ def stream_speech(text: str, lang: str, gender: str) -> Iterator[bytes]:
                     break
                 total += len(chunk)
                 yield chunk
-        _log_usage(info, len(cleaned), total, True, time.time() - t0)
+        _log_usage(info, len(cleaned), total, True, time.time() - t0, est_cost)
     except Exception as exc:
-        _log_usage(info, len(cleaned), total, False, time.time() - t0)
+        _log_usage(info, len(cleaned), total, False, time.time() - t0, est_cost)
         if isinstance(exc, SpeechError):
             raise
         raise SpeechError(f"TTS stream failed: {type(exc).__name__}: {exc}") from exc
+
+
+def stream_mime(lang: str, gender: str) -> str:
+    info = voice_for(lang, gender)
+    return "audio/wav" if (info.get("format") or "mp3") == "wav" else "audio/mpeg"

@@ -1100,7 +1100,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
         if not text.strip():
             raise ValueError("text is empty")
         self.send_response(200)
-        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Content-Type", speech.stream_mime(lang, gender))
         self.send_header("Transfer-Encoding", "chunked")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
