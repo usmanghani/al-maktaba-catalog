@@ -1,0 +1,685 @@
+"""SQLite store for users, auth sessions, API tokens, agent sessions, collections and artifacts.
+
+All per-user data lives in a separate writable database (default
+/data/maktaba/users.sqlite).  The catalog/library databases remain read-only.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+DEFAULT_USERS_DB = os.environ.get("MAKTABA_USERS_DB", "/data/maktaba/users.sqlite")
+SUPPORTED_LANGS = ("ur", "ar", "en", "hi")
+GENDERS = ("male", "female")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    google_sub TEXT UNIQUE,
+    email TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    picture TEXT NOT NULL DEFAULT '',
+    locale TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT 'ur',
+    gender TEXT NOT NULL DEFAULT 'male',
+    created_at REAL NOT NULL,
+    last_login_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    bootstrap_token TEXT,
+    FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state TEXT PRIMARY KEY,
+    nonce TEXT NOT NULL,
+    code_verifier TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    next_path TEXT NOT NULL DEFAULT '/',
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    prefix TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    last_used_at REAL,
+    revoked_at REAL,
+    FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS agent_sessions (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT 'New collection',
+    summary TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT 'ur',
+    gender TEXT,
+    is_public INTEGER NOT NULL DEFAULT 0,
+    share_slug TEXT UNIQUE,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    deleted_at REAL,
+    FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tool_events TEXT NOT NULL DEFAULT '[]',
+    created_at REAL NOT NULL,
+    FOREIGN KEY(session_id) REFERENCES agent_sessions(id)
+);
+CREATE TABLE IF NOT EXISTS collection_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'book',
+    lang TEXT NOT NULL DEFAULT 'ur',
+    book_id TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    page_start INTEGER,
+    page_end INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL DEFAULT '',
+    meta TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    FOREIGN KEY(session_id) REFERENCES agent_sessions(id)
+);
+CREATE TABLE IF NOT EXISTS artifacts (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+    filename TEXT NOT NULL DEFAULT '',
+    file_path TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    meta TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL,
+    FOREIGN KEY(session_id) REFERENCES agent_sessions(id)
+);
+CREATE TABLE IF NOT EXISTS a2a_tasks (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    session_id TEXT,
+    context_id TEXT,
+    state TEXT NOT NULL DEFAULT 'completed',
+    message TEXT NOT NULL DEFAULT '',
+    result_json TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_items_session ON collection_items(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_agent_sessions_user ON agent_sessions(user_id, deleted_at, updated_at);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id, revoked_at);
+"""
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _hash_secret(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _json_load(value: Any, default: Any) -> Any:
+    if value in (None, ""):
+        return default
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(value)
+    except Exception:
+        return default
+
+
+class AccountStore:
+    """Thread-safe-enough SQLite store using short-lived WAL connections."""
+
+    def __init__(self, db_path: Optional[str] = None):
+        self.db_path = str(db_path or DEFAULT_USERS_DB)
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self.init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        con = sqlite3.connect(self.db_path, timeout=15.0)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA busy_timeout=15000")
+        con.execute("PRAGMA foreign_keys=ON")
+        return con
+
+    def init_schema(self) -> None:
+        with self._connect() as con:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.executescript(SCHEMA)
+
+    # ---- OAuth state -----------------------------------------------------
+    def create_oauth_state(self, state: str, nonce: str, code_verifier: str, redirect_uri: str, next_path: str) -> None:
+        with self._connect() as con:
+            con.execute(
+                "INSERT OR REPLACE INTO oauth_states (state, nonce, code_verifier, redirect_uri, next_path, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (state, nonce, code_verifier, redirect_uri, next_path, _now()),
+            )
+            con.execute("DELETE FROM oauth_states WHERE created_at < ?", (_now() - 900,))
+
+    def consume_oauth_state(self, state: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM oauth_states WHERE state = ?", (state,)).fetchone()
+            if row is None:
+                return None
+            con.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
+            if float(row["created_at"]) < _now() - 900:
+                return None
+            return dict(row)
+
+    # ---- users -----------------------------------------------------------
+    def upsert_google_user(
+        self,
+        google_sub: str,
+        email: str,
+        name: str = "",
+        picture: str = "",
+        locale: str = "",
+        language: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        now = _now()
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM users WHERE google_sub = ?", (google_sub,)).fetchone()
+            if row is None:
+                lang = language if language in SUPPORTED_LANGS else ("en" if (locale or "").startswith("en") else "ur")
+                cur = con.execute(
+                    "INSERT INTO users (google_sub, email, name, picture, locale, language, created_at, last_login_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (google_sub, email, name, picture, locale, lang, now, now),
+                )
+                user_id = int(cur.lastrowid)
+            else:
+                user_id = int(row["id"])
+                con.execute(
+                    "UPDATE users SET email=?, name=COALESCE(NULLIF(?, ''), name), picture=COALESCE(NULLIF(?, ''), picture), "
+                    "locale=COALESCE(NULLIF(?, ''), locale), last_login_at=? WHERE id=?",
+                    (email, name, picture, locale, now, user_id),
+                )
+        return self.get_user(user_id)  # type: ignore[return-value]
+
+    def get_user(self, user_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+            return dict(row) if row else None
+
+    def update_user(self, user_id: int, **fields: Any) -> Optional[Dict[str, Any]]:
+        allowed = {"name": str, "language": str, "gender": str, "picture": str}
+        updates: List[str] = []
+        params: List[Any] = []
+        for key, value in fields.items():
+            if key not in allowed or value is None:
+                continue
+            if key == "language" and value not in SUPPORTED_LANGS:
+                raise ValueError("language must be ur, ar, en or hi")
+            if key == "gender" and value not in GENDERS:
+                raise ValueError("gender must be male or female")
+            updates.append(f"{key} = ?")
+            params.append(allowed[key](value))
+        if not updates:
+            return self.get_user(user_id)
+        params.append(int(user_id))
+        with self._connect() as con:
+            con.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
+        return self.get_user(user_id)
+
+    # ---- auth sessions ---------------------------------------------------
+    def create_auth_session(self, user_id: int, days: int = 30, bootstrap_token: Optional[str] = None) -> str:
+        raw = secrets.token_urlsafe(32)
+        now = _now()
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at, bootstrap_token) VALUES (?, ?, ?, ?, ?)",
+                (_hash_secret(raw), int(user_id), now, now + days * 86400, bootstrap_token),
+            )
+            con.execute("DELETE FROM auth_sessions WHERE expires_at < ?", (now,))
+        return raw
+
+    def get_user_by_auth_session(self, raw: str, include_bootstrap: bool = False) -> Optional[Dict[str, Any]]:
+        if not raw:
+            return None
+        now = _now()
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT s.*, u.* , s.token_hash AS _session_hash FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+                "WHERE s.token_hash = ? AND s.expires_at > ?",
+                (_hash_secret(raw), now),
+            ).fetchone()
+            if row is None:
+                return None
+            data = dict(row)
+            user = {k: data[k] for k in ("id", "google_sub", "email", "name", "picture", "locale", "language", "gender", "created_at", "last_login_at")}
+            user["_session_hash"] = data["_session_hash"]
+            if include_bootstrap:
+                user["_bootstrap_token"] = data.get("bootstrap_token")
+            return user
+
+    def clear_bootstrap_token(self, session_hash: str) -> None:
+        with self._connect() as con:
+            con.execute("UPDATE auth_sessions SET bootstrap_token = NULL WHERE token_hash = ?", (session_hash,))
+
+    def delete_auth_session(self, raw: str) -> None:
+        if not raw:
+            return
+        with self._connect() as con:
+            con.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (_hash_secret(raw),))
+
+    # ---- API tokens ------------------------------------------------------
+    def create_api_token(self, user_id: int, label: str = "Google login") -> Dict[str, Any]:
+        raw = "mkt_" + secrets.token_urlsafe(32)
+        prefix = raw[:12]
+        now = _now()
+        with self._connect() as con:
+            cur = con.execute(
+                "INSERT INTO api_tokens (user_id, token_hash, prefix, label, created_at) VALUES (?, ?, ?, ?, ?)",
+                (int(user_id), _hash_secret(raw), prefix, label[:80], now),
+            )
+            token_id = int(cur.lastrowid)
+        return {
+            "id": token_id,
+            "prefix": prefix,
+            "label": label[:80],
+            "created_at": now,
+            "last_used_at": None,
+            "revoked_at": None,
+            "token": raw,
+        }
+
+    def ensure_default_api_token(self, user_id: int) -> Optional[str]:
+        """Generate a token on first login; return raw once if newly created."""
+        with self._connect() as con:
+            existing = con.execute(
+                "SELECT 1 FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL LIMIT 1", (int(user_id),)
+            ).fetchone()
+        if existing:
+            return None
+        token = self.create_api_token(user_id, label="Google login")
+        return token["token"]
+
+    def list_api_tokens(self, user_id: int) -> List[Dict[str, Any]]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT id, prefix, label, created_at, last_used_at, revoked_at FROM api_tokens "
+                "WHERE user_id = ? ORDER BY created_at DESC", (int(user_id),)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def revoke_api_token(self, user_id: int, token_id: int) -> bool:
+        with self._connect() as con:
+            cur = con.execute(
+                "UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+                (_now(), int(token_id), int(user_id)),
+            )
+            return cur.rowcount > 0
+
+    def get_user_by_api_token(self, raw: str) -> Optional[Dict[str, Any]]:
+        if not raw:
+            return None
+        now = _now()
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT t.id AS token_id, t.prefix, u.* FROM api_tokens t JOIN users u ON u.id = t.user_id "
+                "WHERE t.token_hash = ? AND t.revoked_at IS NULL",
+                (_hash_secret(raw),),
+            ).fetchone()
+            if row is None:
+                return None
+            data = dict(row)
+            con.execute("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", (now, data["token_id"]))
+            return {k: data[k] for k in ("id", "google_sub", "email", "name", "picture", "locale", "language", "gender", "created_at", "last_login_at")}
+
+    # ---- agent sessions / collections -----------------------------------
+    def _session_row(self, row: sqlite3.Row) -> Dict[str, Any]:
+        data = dict(row)
+        data["is_public"] = bool(data.get("is_public"))
+        for key in ("created_at", "updated_at"):
+            data[key] = float(data.get(key) or 0.0)
+        return data
+
+    def list_sessions(self, user_id: int) -> List[Dict[str, Any]]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT s.*, "
+                "(SELECT COUNT(*) FROM collection_items i WHERE i.session_id=s.id) AS item_count, "
+                "(SELECT COUNT(*) FROM artifacts a WHERE a.session_id=s.id) AS artifact_count, "
+                "(SELECT MAX(created_at) FROM messages m WHERE m.session_id=s.id) AS last_message_at "
+                "FROM agent_sessions s WHERE s.user_id = ? AND s.deleted_at IS NULL "
+                "ORDER BY s.updated_at DESC LIMIT 500",
+                (int(user_id),),
+            ).fetchall()
+            return [self._session_row(r) for r in rows]
+
+    def create_session(self, user_id: int, title: str = "", language: str = "ur", gender: Optional[str] = None) -> Dict[str, Any]:
+        sid = "ses_" + uuid.uuid4().hex
+        now = _now()
+        lang = language if language in SUPPORTED_LANGS else "ur"
+        gen = gender if gender in GENDERS else None
+        title = (title or "New collection").strip()[:160] or "New collection"
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO agent_sessions (id, user_id, title, summary, language, gender, created_at, updated_at) "
+                "VALUES (?, ?, ?, '', ?, ?, ?, ?)",
+                (sid, int(user_id), title, lang, gen, now, now),
+            )
+        return self.get_session(sid, user_id)  # type: ignore[return-value]
+
+    def get_session(self, session_id: str, user_id: int, include_deleted: bool = False) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT s.*, "
+                "(SELECT COUNT(*) FROM collection_items i WHERE i.session_id=s.id) AS item_count, "
+                "(SELECT COUNT(*) FROM artifacts a WHERE a.session_id=s.id) AS artifact_count, "
+                "(SELECT MAX(created_at) FROM messages m WHERE m.session_id=s.id) AS last_message_at "
+                "FROM agent_sessions s WHERE s.id = ? AND s.user_id = ?"
+                + ("" if include_deleted else " AND s.deleted_at IS NULL"),
+                (session_id, int(user_id)),
+            ).fetchone()
+            return self._session_row(row) if row else None
+
+    def update_session(self, session_id: str, user_id: int, **fields: Any) -> Optional[Dict[str, Any]]:
+        allowed = {"title": str, "summary": str, "language": str, "gender": str, "is_public": int}
+        updates: List[str] = []
+        params: List[Any] = []
+        for key, value in fields.items():
+            if key not in allowed or value is None:
+                continue
+            if key == "language":
+                if value not in SUPPORTED_LANGS:
+                    raise ValueError("language must be ur, ar, en or hi")
+            elif key == "gender":
+                if value not in GENDERS:
+                    raise ValueError("gender must be male or female")
+            elif key == "is_public":
+                value = 1 if bool(value) else 0
+            updates.append(f"{key} = ?")
+            params.append(value)
+        if not updates:
+            return self.get_session(session_id, user_id)
+        updates.append("updated_at = ?")
+        params.append(_now())
+        params.extend([session_id, int(user_id)])
+        with self._connect() as con:
+            con.execute(
+                f"UPDATE agent_sessions SET {', '.join(updates)} WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                params,
+            )
+        return self.get_session(session_id, user_id)
+
+    def set_session_public(self, session_id: str, user_id: int, public: bool) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT share_slug FROM agent_sessions WHERE id=? AND user_id=? AND deleted_at IS NULL",
+                (session_id, int(user_id)),
+            ).fetchone()
+            if row is None:
+                return None
+            slug = row["share_slug"]
+            if public and not slug:
+                slug = secrets.token_urlsafe(12)
+            con.execute(
+                "UPDATE agent_sessions SET is_public=?, share_slug=?, updated_at=? WHERE id=? AND user_id=?",
+                (1 if public else 0, slug, _now(), session_id, int(user_id)),
+            )
+        return self.get_session(session_id, user_id)
+
+    def delete_session(self, session_id: str, user_id: int) -> bool:
+        with self._connect() as con:
+            cur = con.execute(
+                "UPDATE agent_sessions SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                (_now(), _now(), session_id, int(user_id)),
+            )
+            return cur.rowcount > 0
+
+    def get_public_session(self, slug: str) -> Optional[Dict[str, Any]]:
+        if not slug:
+            return None
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT s.*, u.name AS owner_name, u.picture AS owner_picture "
+                "FROM agent_sessions s JOIN users u ON u.id = s.user_id "
+                "WHERE s.share_slug = ? AND s.is_public = 1 AND s.deleted_at IS NULL",
+                (slug,),
+            ).fetchone()
+            if row is None:
+                return None
+            data = self._session_row(row)
+            data["owner_name"] = row["owner_name"] or "Al-Maktaba user"
+            data["owner_picture"] = row["owner_picture"] or ""
+            return data
+
+    # ---- messages --------------------------------------------------------
+    def add_message(self, session_id: str, user_id: int, role: str, content: str, tool_events: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        now = _now()
+        events = json.dumps(tool_events or [], ensure_ascii=False)
+        with self._connect() as con:
+            cur = con.execute(
+                "INSERT INTO messages (session_id, user_id, role, content, tool_events, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (session_id, int(user_id), role, content, events, now),
+            )
+            con.execute("UPDATE agent_sessions SET updated_at=? WHERE id=? AND user_id=?", (now, session_id, int(user_id)))
+            return {"id": int(cur.lastrowid), "session_id": session_id, "role": role, "content": content,
+                    "tool_events": tool_events or [], "created_at": now}
+
+    def list_messages(self, session_id: str, user_id: int, limit: int = 200) -> List[Dict[str, Any]]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT * FROM messages WHERE session_id = ? AND user_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, int(user_id), max(1, min(int(limit), 1000))),
+            ).fetchall()
+            out = []
+            for row in reversed(rows):
+                item = dict(row)
+                item["tool_events"] = _json_load(item.get("tool_events"), [])
+                item["created_at"] = float(item.get("created_at") or 0.0)
+                out.append(item)
+            return out
+
+    # ---- collection items ------------------------------------------------
+    def _item_row(self, row: sqlite3.Row) -> Dict[str, Any]:
+        data = dict(row)
+        data["meta"] = _json_load(data.get("meta"), {})
+        data["created_at"] = float(data.get("created_at") or 0.0)
+        data["updated_at"] = float(data.get("updated_at") or 0.0)
+        return data
+
+    def add_item(self, session_id: str, user_id: int, **fields: Any) -> Optional[Dict[str, Any]]:
+        if self.get_session(session_id, user_id) is None:
+            return None
+        kind = str(fields.get("kind") or "book").strip().lower()
+        if kind not in ("book", "excerpt", "note"):
+            raise ValueError("kind must be book, excerpt or note")
+        lang = str(fields.get("lang") or "ur")
+        if lang not in SUPPORTED_LANGS:
+            raise ValueError("lang must be ur, ar, en or hi")
+        page_start = fields.get("page_start")
+        page_end = fields.get("page_end")
+        try:
+            page_start = int(page_start) if page_start not in (None, "") else None
+            page_end = int(page_end) if page_end not in (None, "") else page_start
+        except (TypeError, ValueError):
+            raise ValueError("page_start/page_end must be integers")
+        if page_start is not None:
+            page_start = max(1, page_start)
+            page_end = max(page_start, page_end or page_start)
+        now = _now()
+        meta = fields.get("meta") if isinstance(fields.get("meta"), dict) else {}
+        with self._connect() as con:
+            cur = con.execute(
+                "INSERT INTO collection_items (session_id, user_id, kind, lang, book_id, title, author, page_start, page_end, note, text, meta, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (session_id, int(user_id), kind, lang,
+                 (str(fields.get("book_id")).strip() if fields.get("book_id") else None),
+                 str(fields.get("title") or "")[:300],
+                 str(fields.get("author") or "")[:300],
+                 page_start, page_end,
+                 str(fields.get("note") or "")[:4000],
+                 str(fields.get("text") or "")[:20000],
+                 json.dumps(meta, ensure_ascii=False), now, now),
+            )
+            item_id = int(cur.lastrowid)
+            con.execute("UPDATE agent_sessions SET updated_at=? WHERE id=?", (now, session_id))
+        return self.get_item(session_id, user_id, item_id)
+
+    def get_item(self, session_id: str, user_id: int, item_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT * FROM collection_items WHERE id=? AND session_id=? AND user_id=?",
+                (int(item_id), session_id, int(user_id)),
+            ).fetchone()
+            return self._item_row(row) if row else None
+
+    def list_items(self, session_id: str, user_id: int) -> List[Dict[str, Any]]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT * FROM collection_items WHERE session_id=? AND user_id=? ORDER BY id ASC",
+                (session_id, int(user_id)),
+            ).fetchall()
+            return [self._item_row(r) for r in rows]
+
+    def update_item(self, session_id: str, user_id: int, item_id: int, **fields: Any) -> Optional[Dict[str, Any]]:
+        allowed = {"title": str, "author": str, "note": str, "text": str, "page_start": int, "page_end": int, "kind": str}
+        updates: List[str] = []
+        params: List[Any] = []
+        for key, value in fields.items():
+            if key not in allowed or value is None:
+                continue
+            if key == "kind" and value not in ("book", "excerpt", "note"):
+                raise ValueError("kind must be book, excerpt or note")
+            updates.append(f"{key} = ?")
+            params.append(value)
+        if not updates:
+            return self.get_item(session_id, user_id, item_id)
+        updates.append("updated_at = ?")
+        params.append(_now())
+        params.extend([int(item_id), session_id, int(user_id)])
+        with self._connect() as con:
+            con.execute(
+                f"UPDATE collection_items SET {', '.join(updates)} WHERE id=? AND session_id=? AND user_id=?",
+                params,
+            )
+        return self.get_item(session_id, user_id, item_id)
+
+    def delete_item(self, session_id: str, user_id: int, item_id: int) -> bool:
+        with self._connect() as con:
+            cur = con.execute(
+                "DELETE FROM collection_items WHERE id=? AND session_id=? AND user_id=?",
+                (int(item_id), session_id, int(user_id)),
+            )
+            if cur.rowcount:
+                con.execute("UPDATE agent_sessions SET updated_at=? WHERE id=?", (_now(), session_id))
+            return cur.rowcount > 0
+
+    # ---- artifacts -------------------------------------------------------
+    def _artifact_row(self, row: sqlite3.Row) -> Dict[str, Any]:
+        data = dict(row)
+        data["meta"] = _json_load(data.get("meta"), {})
+        data["created_at"] = float(data.get("created_at") or 0.0)
+        data["url"] = f"/api/artifacts/{data['id']}/content"
+        data["public_url"] = f"/api/public/artifacts/{data['id']}/content"
+        return data
+
+    def add_artifact(
+        self,
+        session_id: str,
+        user_id: int,
+        kind: str,
+        title: str,
+        mime: str,
+        filename: str,
+        file_path: str,
+        size: int = 0,
+        meta: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        if self.get_session(session_id, user_id) is None:
+            return None
+        aid = "art_" + uuid.uuid4().hex
+        now = _now()
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO artifacts (id, session_id, user_id, kind, title, mime, filename, file_path, size, meta, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (aid, session_id, int(user_id), kind[:32], title[:300], mime[:120], filename[:240], str(file_path), int(size),
+                 json.dumps(meta or {}, ensure_ascii=False), now),
+            )
+            con.execute("UPDATE agent_sessions SET updated_at=? WHERE id=?", (now, session_id))
+        return self.get_artifact(aid, user_id)
+
+    def get_artifact(self, artifact_id: str, user_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM artifacts WHERE id=? AND user_id=?", (artifact_id, int(user_id))).fetchone()
+            return self._artifact_row(row) if row else None
+
+    def get_artifact_public(self, artifact_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT a.* FROM artifacts a JOIN agent_sessions s ON s.id = a.session_id "
+                "WHERE a.id=? AND s.is_public=1 AND s.deleted_at IS NULL",
+                (artifact_id,),
+            ).fetchone()
+            return self._artifact_row(row) if row else None
+
+    def list_artifacts(self, session_id: str, user_id: int) -> List[Dict[str, Any]]:
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT * FROM artifacts WHERE session_id=? AND user_id=? ORDER BY created_at DESC",
+                (session_id, int(user_id)),
+            ).fetchall()
+            return [self._artifact_row(r) for r in rows]
+
+    # ---- A2A tasks -------------------------------------------------------
+    def a2a_create_task(self, user_id: int, text: str, context: Dict[str, Any], result: Dict[str, Any], artifacts: Optional[List[Any]] = None) -> Dict[str, Any]:
+        tid = "task_" + uuid.uuid4().hex
+        now = _now()
+        payload = {"reply": result.get("reply", ""), "session_id": result.get("session_id"), "artifacts": artifacts or result.get("artifacts") or [], "tool_events": result.get("tool_events") or []}
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO a2a_tasks (id, user_id, session_id, context_id, state, message, result_json, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, 'completed', ?, ?, ?, ?)",
+                (tid, int(user_id), result.get("session_id"), context.get("context_id") or context.get("contextId"), text, json.dumps(payload, ensure_ascii=False), now, now),
+            )
+        return self.a2a_get_task(tid, user_id)  # type: ignore[return-value]
+
+    def a2a_get_task(self, task_id: str, user_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as con:
+            row = con.execute("SELECT * FROM a2a_tasks WHERE id=? AND user_id=?", (task_id, int(user_id))).fetchone()
+            if row is None:
+                return None
+            data = dict(row)
+            data["result"] = _json_load(data.get("result_json"), {})
+            data["created_at"] = float(data.get("created_at") or 0.0)
+            data["updated_at"] = float(data.get("updated_at") or 0.0)
+            return data
+
+    def a2a_cancel_task(self, task_id: str, user_id: int) -> Optional[Dict[str, Any]]:
+        task = self.a2a_get_task(task_id, user_id)
+        if task is None:
+            return None
+        if task["state"] in ("working", "submitted"):
+            with self._connect() as con:
+                con.execute("UPDATE a2a_tasks SET state='canceled', updated_at=? WHERE id=? AND user_id=?", (_now(), task_id, int(user_id)))
+        return self.a2a_get_task(task_id, user_id)

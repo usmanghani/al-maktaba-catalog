@@ -70,17 +70,14 @@ def _run_coroutine(coro: Any) -> Any:
         return pool.submit(asyncio.run, coro).result()
 
 
-def synthesize(
+def _synthesize_edge(
     text: str,
     lang: str,
     gender: str,
     out_path: str,
     rate: str = "+0%",
 ) -> Dict[str, Any]:
-    """Synthesize text to an MP3 file using edge-tts.
-
-    Raises ValueError for invalid input, RuntimeError when synthesis fails.
-    """
+    """Synthesize text to an MP3 file using edge-tts (legacy/fallback provider)."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("text is required")
     cleaned = text.strip()
@@ -126,3 +123,32 @@ def synthesize(
         "chars": len(cleaned),
         "bytes": size,
     }
+
+
+def synthesize(
+    text: str,
+    lang: str,
+    gender: str,
+    out_path: str,
+    rate: str = "+0%",
+) -> Dict[str, Any]:
+    """Synthesize speech using the configured provider (OpenRouter modern TTS default when enabled).
+
+    ``MAKTABA_TTS_PROVIDER=openrouter`` uses OpenRouter's /api/v1/audio/speech
+    with gendered modern voices; failures fall back to edge-tts unless
+    ``MAKTABA_TTS_FALLBACK_EDGE=0``.
+    """
+    provider = (os.environ.get("MAKTABA_TTS_PROVIDER") or "edge").strip().lower()
+    if provider in ("openrouter", "modern", "gpt"):
+        try:
+            from maktaba import speech
+            result = speech.synthesize(text, lang, gender, out_path)
+            return result
+        except Exception as exc:
+            if (os.environ.get("MAKTABA_TTS_FALLBACK_EDGE") or "1").strip() == "0":
+                raise RuntimeError(str(exc)) from exc
+            try:
+                return _synthesize_edge(text, lang, gender, out_path, rate=rate)
+            except Exception as fallback_exc:
+                raise RuntimeError(f"modern TTS failed ({exc}); edge-tts fallback failed ({fallback_exc})") from fallback_exc
+    return _synthesize_edge(text, lang, gender, out_path, rate=rate)

@@ -1,0 +1,129 @@
+# Chat-first assistant, collections, auth, MCP/A2A
+
+Live URL: **https://catalog.maktaba.stream/** (named Cloudflare tunnel ingress on the existing
+`maktaba-whatsapp` tunnel; `catalog.maktaba.stream -> http://127.0.0.1:8080`, `whatomp.maktaba.stream -> 8099`).
+The classic catalog/reader remains at `/classic`.
+
+## What the assistant does
+
+Each **agent session is a collection**. The three-panel UI has:
+- **Left:** collections/sessions, new collection, profile, settings/tokens, logout, classic link.
+- **Middle:** chat with the assistant about books, excerpts, notes, translations, summaries, audio/video/PDF/EPUB, and publishing.
+- **Right:** the live collection artifact (items, generated artifacts, share toggle/URL, reader).
+
+All collection mutations are made through the shared tool layer in `maktaba/agent_tools.py`
+(search/read/add/update/remove/translate/transliterate/summarize/audio/epub/pdf/video/publish/list).
+`maktaba/agent.py` runs an OpenRouter tool-calling loop (`MAKTABA_AGENT_MODEL`, default
+`deepseek/deepseek-v4.1-flash-1214`) and falls back to deterministic tool-driven commands if
+the LLM is unavailable.
+
+## Authentication (Google OIDC)
+
+Implemented with **google-auth 2.63.7** and **google-auth-oauthlib 1.6.0** (Apache-2.0; Google-maintained),
+plus `oauthlib` 4.0.1 (BSD-3-Clause) and current `cryptography`. Research checked PyPI/GitHub advisories
+at build time; Authlib was not chosen because of its dense late-2026 advisory stream and transitive
+JOSE exposure.
+
+Security properties:
+- Authorization code + **PKCE (S256)**, random **state** stored server-side and single-use, **nonce** verified in ID token.
+- ID token signature, issuer, audience, expiry, `email_verified`, and nonce validated by `google-auth`.
+- Login sessions are random 256-bit HttpOnly cookies (`SameSite=Lax`, `Secure` on HTTPS) stored hashed in SQLite.
+- Per-user API tokens are random `mkt_…` strings stored as SHA-256 hashes; shown once at login/settings.
+- Google login is disabled until credentials are configured. The existing admin Basic credentials
+  work through the login gate as a local admin fallback (`/api/auth/basic-login`).
+
+### Enable Google login
+
+1. In Google Cloud Console create an OAuth 2.0 **Web application** client.
+2. Authorized JavaScript origin: `https://catalog.maktaba.stream`
+3. Authorized redirect URI: `https://catalog.maktaba.stream/auth/google/callback`
+4. Fill `/data/maktaba/secrets/google_oauth.env` (permissions 600):
+   ```env
+   MAKTABA_GOOGLE_CLIENT_ID=...
+   MAKTABA_GOOGLE_CLIENT_SECRET=...
+   MAKTABA_GOOGLE_REDIRECT_URI=https://catalog.maktaba.stream/auth/google/callback
+   MAKTABA_PUBLIC_BASE_URL=https://catalog.maktaba.stream
+   ```
+5. `sudo systemctl restart maktaba-catalog.service` and open `/`. The login gate will show **Sign in with Google**.
+6. Remove/leave the admin fallback by keeping `web_auth.env` as desired; admin login is only offered when
+   `MAKTABA_AUTH_PASSWORD` is configured. Development login is off unless `MAKTABA_DEV_LOGIN=1`.
+
+## Data model (`/data/maktaba/users.sqlite`)
+
+Tables: `users`, `auth_sessions`, `oauth_states`, `api_tokens`, `agent_sessions`,
+`messages`, `collection_items`, `artifacts`, `a2a_tasks`. Artifacts live under
+`/data/maktaba/user-artifacts/<user_id>/<session_id>/` and are served only through
+owner-checked `/api/artifacts/<id>/content` (Range supported) or public share URLs when the session is public.
+
+## Assistant API (cookie session or `Authorization: Bearer mkt_...`)
+
+- `GET /api/auth/me` (public) — auth config + user; `api_token_once` delivered once after login.
+- `GET /auth/google/login`, `GET /auth/google/callback`
+- `POST /auth/logout`, `POST /api/auth/basic-login` (admin fallback), `POST /api/auth/dev-login` (dev only)
+- `GET/PATCH /api/me` — profile name/language/gender
+- `GET/POST /api/sessions`, `GET/PATCH/DELETE /api/sessions/<id>`
+- `POST /api/sessions/<id>/messages` — `{message, language?}` -> `{reply, session, tool_events, quick_replies}`
+- `POST /api/sessions/<id>/items`, `PATCH/DELETE /api/sessions/<id>/items/<item_id>`
+- `POST /api/sessions/<id>/share` and `PATCH /api/sessions/<id> {is_public}`
+- `GET /api/artifacts/<id>/content`
+- `GET/POST /api/tokens`, `DELETE /api/tokens/<id>` (raw token returned only on POST)
+- Public: `GET /api/public/sessions/<slug>`, `GET /api/public/artifacts/<id>/content`, `GET /share/<slug>`
+- `GET /.well-known/agent-card.json` (A2A v1.0 card)
+
+## MCP and A2A for other agents
+
+**MCP:** `POST /mcp` with `Authorization: Bearer <token>` selects the per-user toolset
+(stateless MCP `2026-07-28` with `server/discover`, `tools/list`, `tools/call`; legacy
+`initialize`/`2025-11-25`/`2024-11-05` also supported). New tools include `list_sessions`,
+`create_session`, search/read/add/remove/update collection, translate/transliterate/summarize,
+`generate_audio`, `generate_epub`, `generate_pdf`, `generate_video`, `publish_collection`,
+`list_artifacts`; every stateful tool accepts an optional `session_id` (defaults to the user's
+most recent collection). Requests without a Bearer token continue to use the legacy read-only
+catalog MCP contract (still gated by Basic/session auth in production).
+
+Example:
+```sh
+curl -s https://catalog.maktaba.stream/mcp \
+  -H "Authorization: Bearer $MAKTABA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sessions","arguments":{}}}'
+```
+
+**A2A v1.0.1:** card at `/.well-known/agent-card.json`; endpoint `POST /a2a` requires
+`Authorization: Bearer <token>` (and optional `A2A-Version: 1.0`). Methods: `SendMessage`,
+`GetTask`, `CancelTask` (legacy `message/send`, `tasks/send`, `tasks/get`, `tasks/cancel`
+aliases accepted); streaming is not advertised. Context/session id is reused when it belongs
+to the token's user; otherwise the latest collection is used or a new one is created. Task
+records are scoped to the user in `a2a_tasks`.
+
+## Audio / TTS (modern provider + streaming)
+
+Interactive TTS is configured with `MAKTABA_TTS_PROVIDER=openrouter` in
+`/data/maktaba/secrets/google_oauth.env` (the systemd service loads it). Provider:
+`POST https://openrouter.ai/api/v1/audio/speech` via `maktaba/speech.py`.
+
+Voice mapping (keeps male/female voice contract from profile):
+- `en`: Microsoft `microsoft/mai-voice-2.1-flash` — `en-US-Ethan` (male) / `en-US-Iris` (female)
+- `hi`: same model — `hi-IN-Arjun` / `hi-IN-Kavya`
+- `ur` / `ar`: ElevenLabs `elevenlabs/eleven-v3` — `george` / `sarah`
+
+- `/api/tts` (auth) synthesizes on demand and caches the MP3 by hash.
+- `/api/tts/stream?text=...` or `?book_id=...&page=...` streams chunked MP3 from the provider (no full-file prebuild).
+- Every call logs metadata (model/voice/lang/chars/bytes/latency/ok, never text) to `/data/maktaba/tts-usage.jsonl` so OpenRouter spend can be monitored.
+- Failure falls back to legacy `edge-tts` (`MAKTABA_TTS_FALLBACK_EDGE=1`).
+- Daily podcast generation (`maktaba-podcast.timer`, 03:05 UTC) remains pre-generated with the legacy edge-tts service configuration (that service does not load the OAuth env file) to avoid uncontrolled daily cost; migrating daily episodes to modern TTS/on-demand is an open cost/production decision.
+- OpenRouter speech catalog also has `qwen/qwen-audio-3.1-tts-flash` (explicit `*_ur`, `*_ar`, `*_hi` voices but only one voice per language; gender enforcement would be incomplete) and Gemini TTS (wav/pcm) for future tuning.
+
+## Podcast subscription feeds
+
+Public RSS feeds (include all episodes found on disk, past and newly generated):
+
+```
+https://catalog.maktaba.stream/feed/<ur|ar|en|hi>/<male|female>.xml
+```
+
+Feeds include iTunes/Apple metadata (`itunes:author`, `itunes:image`, `itunes:category`,
+`itunes:explicit`, `itunes:owner`, `itunes:type`, episode type/summary), self Atom link,
+audio enclosures and deterministic GUIDs. They are served without auth; daily MP3s are public
+at `/audio/daily/<lang>/<gender>/<YYYY-MM-DD>.mp3`. Subscription links are also listed in
+the assistant's Settings → Daily podcast subscriptions panel.

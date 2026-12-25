@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maktaba Assistant — Collections, Reading &amp; Artifacts</title>
+  <meta name="description" content="Chat with the Maktaba library assistant to build collections of books and excerpts, read archived pages, and generate audio, video, PDF, and EPUB study artifacts.">
+  <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1612" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/assistant.css">
+</head>
+<body class="assistant-body">
+  <div id="bootScreen" class="boot-screen" role="status" aria-live="polite">
+    <div class="boot-mark" aria-hidden="true">M</div>
+    <p>Opening your library…</p>
+  </div>
+
+  <div id="authGate" class="auth-gate" hidden>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-mark large" aria-hidden="true">M</span>
+        <span class="auth-brand-text">Maktaba</span>
+      </div>
+      <h1>Your library assistant</h1>
+      <p class="auth-lead">Sign in to build study collections, read archived books, and turn your reading into audio, video, PDF, and EPUB artifacts.</p>
+      <div id="authGateBody" class="auth-body"></div>
+    </div>
+  </div>
+
+  <div id="assistantApp" class="app" data-view="chat" hidden>
+    <div id="sidebarBackdrop" class="drawer-backdrop" hidden></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Collections">
+      <div class="sidebar-head">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">M</span>
+          <div class="brand-text">
+            <strong>Maktaba</strong>
+            <span>Library assistant</span>
+          </div>
+        </div>
+        <button id="newSessionBtn" type="button" class="btn primary new-session">+ New collection</button>
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="section-label">Collections</div>
+        <div id="sessionList" class="session-list" role="list"></div>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="user-row">
+          <div id="userAvatar" class="avatar" aria-hidden="true"></div>
+          <div class="user-text">
+            <strong id="userName"></strong>
+            <span id="userEmail"></span>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          <button id="settingsBtn" type="button" class="btn ghost">Settings &amp; tokens</button>
+          <button id="logoutBtn" type="button" class="btn ghost">Logout</button>
+          <a class="btn ghost classic-link" href="/classic">Classic catalog</a>
+        </div>
+      </div>
+    </aside>
+
+    <main class="chat-panel" aria-label="Assistant chat">
+      <header class="chat-head">
+        <button id="menuBtn" type="button" class="icon-btn mobile-only" aria-label="Open collections">☰</button>
+        <div class="chat-heading">
+          <h1>Assistant</h1>
+          <p>Ask for books, excerpts, notes, or audio summaries.</p>
+        </div>
+        <div class="mobile-tabs" role="tablist" aria-label="Panels">
+          <button id="mobileChatTab" type="button" role="tab" aria-selected="true" data-view="chat">Chat</button>
+          <button id="mobileCollectionTab" type="button" role="tab" aria-selected="false" data-view="collection">Collection</button>
+        </div>
+      </header>
+
+      <div id="chatMessages" class="chat-messages" role="log" aria-live="polite" aria-label="Conversation"></div>
+      <div id="quickReplies" class="quick-replies" hidden></div>
+
+      <div class="composer-wrap">
+        <div id="chatStatus" class="chat-status" role="status" aria-live="polite"></div>
+        <form id="chatForm" class="composer">
+          <label class="sr-only" for="chatInput">Message the assistant</label>
+          <textarea id="chatInput" rows="1" placeholder="Ask the assistant to build or refine your collection…" autocomplete="off"></textarea>
+          <button id="chatSend" type="submit" class="btn primary">Send</button>
+        </form>
+      </div>
+    </main>
+
+    <aside class="collection-panel" aria-label="Current collection">
+      <header class="collection-head">
+        <div class="collection-heading">
+          <span class="eyebrow">Collection</span>
+          <h2 id="collectionTitle" class="collection-title" spellcheck="false"></h2>
+          <p id="collectionSummary" class="collection-summary"></p>
+        </div>
+        <div class="share-row">
+          <button id="shareBtn" type="button" class="btn ghost small" aria-pressed="false" aria-label="Enable public sharing" disabled>Share</button>
+          <button id="copyShareBtn" type="button" class="btn ghost small" hidden>Copy share URL</button>
+        </div>
+        <div id="shareLinkRow" class="share-link-row" hidden>
+          <a id="shareUrl" target="_blank" rel="noopener" hidden></a>
+        </div>
+      </header>
+
+      <div class="collection-scroll">
+        <section class="panel-section" aria-labelledby="itemsHeading">
+          <h3 id="itemsHeading" class="section-label">Items <span id="itemCount" class="count-pill">0</span></h3>
+          <div id="collectionItems" class="collection-items"></div>
+        </section>
+        <section class="panel-section" aria-labelledby="artifactsHeading">
+          <h3 id="artifactsHeading" class="section-label">Artifacts <span id="artifactCount" class="count-pill">0</span></h3>
+          <div id="collectionArtifacts" class="collection-artifacts"></div>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <div id="readerBackdrop" class="modal-backdrop reader-modal" hidden>
+    <div class="reader-dialog" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
+      <header class="reader-head">
+        <div class="reader-title-wrap">
+          <h2 id="readerTitle"></h2>
+          <p id="readerAuthor"></p>
+        </div>
+        <button id="readerClose" type="button" class="btn ghost small reader-close" aria-label="Close reader">Close</button>
+      </header>
+      <div class="reader-toolbar">
+        <div class="reader-nav">
+          <button id="readerPrev" type="button" class="btn ghost small" disabled>← Prev</button>
+          <label class="page-jump" for="readerPageInput">
+            <span>Page</span>
+            <input id="readerPageInput" type="number" min="1" step="1" inputmode="numeric" value="1" aria-label="Page number">
+            <span id="readerPageTotal" class="page-total"></span>
+          </label>
+          <button id="readerNext" type="button" class="btn ghost small" disabled>Next →</button>
+        </div>
+        <div class="reader-actions">
+          <span id="readerAddStatus" class="inline-status" role="status"></span>
+          <button id="addExcerptBtn" type="button" class="btn primary small" disabled>Add excerpt to collection</button>
+        </div>
+      </div>
+      <div id="readerContent" class="reader-content" tabindex="0"></div>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal-backdrop" hidden>
+    <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
+      <header class="settings-head">
+        <div>
+          <span class="eyebrow">Account</span>
+          <h2 id="settingsHeading">Settings &amp; API tokens</h2>
+        </div>
+        <button id="settingsClose" type="button" class="btn ghost small" aria-label="Close settings">Close</button>
+      </header>
+
+      <div class="settings-body">
+        <section class="settings-section" aria-labelledby="profileHeading">
+          <h3 id="profileHeading">Profile</h3>
+          <p>Choose how the assistant addresses you and which language and voice it prefers.</p>
+          <form id="profileForm" class="settings-form">
+            <label class="field" for="profileName">
+              <span>Name</span>
+              <input id="profileName" name="name" type="text" maxlength="120" autocomplete="name" placeholder="Your name">
+            </label>
+            <div class="field-row">
+              <label class="field" for="profileLanguage">
+                <span>Preferred language</span>
+                <select id="profileLanguage" name="language">
+                  <option value="en">English</option>
+                  <option value="ur">Urdu</option>
+                  <option value="ar">Arabic</option>
+                  <option value="hi">Hindi</option>
+                </select>
+              </label>
+              <label class="field" for="profileGender">
+                <span>Voice gender</span>
+                <select id="profileGender" name="gender">
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-actions">
+              <button id="profileSaveBtn" type="submit" class="btn primary small">Save profile</button>
+              <span id="profileStatus" class="inline-status" role="status"></span>
+            </div>
+          </form>
+        </section>
+
+        <section class="settings-section" aria-labelledby="tokensHeading">
+          <h3 id="tokensHeading">API tokens</h3>
+          <p>API tokens let agents and scripts act as you. Treat a token like a password; it is shown only once when generated.</p>
+          <div class="token-actions">
+            <button id="tokenGenerateBtn" type="button" class="btn primary small">Generate new token</button>
+            <span id="tokenStatus" class="inline-status" role="status"></span>
+          </div>
+          <div id="newTokenBox" class="new-token" hidden>
+            <p><strong>Copy this token now.</strong> It will not be shown again.</p>
+            <div class="new-token-row">
+              <code id="newTokenValue"></code>
+              <button id="copyTokenBtn" type="button" class="btn ghost small">Copy</button>
+            </div>
+          </div>
+          <div id="tokenList" class="token-list" role="list"></div>
+        </section>
+
+        <section class="settings-section" aria-labelledby="connectHeading">
+          <h3 id="connectHeading">Connect an agent</h3>
+          <p>Send your API token in the request header <code>Authorization: Bearer &lt;token&gt;</code>. Tokens are scoped to your account and can be revoked above.</p>
+          <ul class="endpoint-list">
+            <li>
+              <strong>MCP</strong>
+              <span>Model Context Protocol over Streamable HTTP</span>
+              <code>POST /mcp</code>
+            </li>
+            <li>
+              <strong>A2A card</strong>
+              <span>Agent discovery document</span>
+              <code>GET /.well-known/agent-card.json</code>
+            </li>
+            <li>
+              <strong>A2A tasks</strong>
+              <span>Send agent tasks and follow-ups</span>
+              <code>POST /a2a</code>
+            </li>
+          </ul>
+        </section>
+
+        <section class="settings-section" aria-labelledby="podcastHeading">
+          <h3 id="podcastHeading">Daily podcast subscriptions</h3>
+          <p>Subscribe in Apple Podcasts, Spotify, Overcast, Pocket Casts or any RSS podcast player. Each feed includes all past and newly generated daily episodes.</p>
+          <ul class="endpoint-list podcast-feed-list">
+            <li><strong>Urdu · Male</strong><a class="podcast-feed-link" href="/feed/ur/male.xml">/feed/ur/male.xml</a></li>
+            <li><strong>Urdu · Female</strong><a class="podcast-feed-link" href="/feed/ur/female.xml">/feed/ur/female.xml</a></li>
+            <li><strong>Arabic · Male</strong><a class="podcast-feed-link" href="/feed/ar/male.xml">/feed/ar/male.xml</a></li>
+            <li><strong>Arabic · Female</strong><a class="podcast-feed-link" href="/feed/ar/female.xml">/feed/ar/female.xml</a></li>
+            <li><strong>English · Male</strong><a class="podcast-feed-link" href="/feed/en/male.xml">/feed/en/male.xml</a></li>
+            <li><strong>English · Female</strong><a class="podcast-feed-link" href="/feed/en/female.xml">/feed/en/female.xml</a></li>
+            <li><strong>Hindi · Male</strong><a class="podcast-feed-link" href="/feed/hi/male.xml">/feed/hi/male.xml</a></li>
+            <li><strong>Hindi · Female</strong><a class="podcast-feed-link" href="/feed/hi/female.xml">/feed/hi/female.xml</a></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/assistant-v3.js"></script>
+</body>
+</html>

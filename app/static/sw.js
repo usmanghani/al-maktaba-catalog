@@ -1,6 +1,10 @@
 /* Al-Maktaba PWA service worker: caches the app shell, serves static assets
    cache-first, APIs network-first, and falls back to the offline page. */
-const CACHE_NAME = "maktaba-shell-v2";
+const CACHE_NAME = "maktaba-shell-v3";
+const PUBLIC_READ_API = new Set([
+  "/api/stats", "/api/languages", "/api/filters", "/api/books", "/api/book",
+  "/api/authors", "/api/author", "/api/daily", "/api/podcast/episodes"
+]);
 const OFFLINE_URL = "/offline.html";
 const APP_SHELL = [
   "/",
@@ -39,7 +43,9 @@ function isCacheableResponse(response) {
 async function networkFirstApi(request) {
   const cache = await caches.open(CACHE_NAME);
   const url = new URL(request.url);
-  const skipCache = url.pathname.startsWith("/api/tts") || url.pathname.startsWith("/api/page-image");
+  // Never cache authenticated/per-user API responses in the shared browser
+  // cache (sessions, messages, tokens, artifacts, profile, reader, auth).
+  const skipCache = !PUBLIC_READ_API.has(url.pathname) || request.headers.has("Authorization");
   try {
     const response = await fetch(request);
     if (!skipCache && isCacheableResponse(response)) {
@@ -47,8 +53,10 @@ async function networkFirstApi(request) {
     }
     return response;
   } catch (err) {
-    const cached = await cache.match(request);
-    if (cached) return cached;
+    if (!skipCache) {
+      const cached = await cache.match(request);
+      if (cached) return cached;
+    }
     return new Response(JSON.stringify({ error: "offline", detail: "This API is unavailable while offline." }), {
       status: 503,
       headers: { "Content-Type": "application/json; charset=utf-8" }

@@ -34,6 +34,9 @@ if str(REPO_ROOT) not in sys.path:
 from maktaba.catalog import Catalog  # noqa: E402
 from maktaba.library import Library  # noqa: E402
 from maktaba.search import get_search_client  # noqa: E402
+from maktaba.accounts import AccountStore  # noqa: E402
+from maktaba.agent import AssistantService  # noqa: E402
+from maktaba.web_api import AssistantWebAPI, SESSION_COOKIE  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PLUGINS_DIR = REPO_ROOT / "plugins"
@@ -109,10 +112,29 @@ class CatalogHandler(BaseHTTPRequestHandler):
     def search(self):
         return self.server.search  # type: ignore[attr-defined]
 
+    @property
+    def store(self):
+        return self.server.accounts  # type: ignore[attr-defined]
+
+    @property
+    def assistant(self):
+        return self.server.assistant  # type: ignore[attr-defined]
+
     def log_message(self, fmt: str, *args: Any) -> None:
         if getattr(self.server, "quiet", False):  # type: ignore[attr-defined]
             return
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _origin_ok(self) -> bool:
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        host = (self.headers.get("Host") or "").strip().lower()
+        try:
+            from urllib.parse import urlsplit as _urlsplit
+            return bool(host) and _urlsplit(origin).netloc.lower() == host
+        except Exception:
+            return False
 
     def _begin_response(
         self,
@@ -132,8 +154,20 @@ class CatalogHandler(BaseHTTPRequestHandler):
         # Public catalog metadata/SSR pages remain indexable; see /robots.txt and /llms.txt.
         if (self.path.startswith("/api/reader") or self.path.startswith("/api/library/search")
                 or self.path.startswith("/api/page-image") or self.path.startswith("/api/notebook/export")
-                or self.path.startswith("/api/chat") or self.path.startswith("/api/download")):
+                or self.path.startswith("/api/chat") or self.path.startswith("/api/download")
+                or self.path.startswith("/api/sessions") or self.path.startswith("/api/me")
+                or self.path.startswith("/api/tokens") or self.path.startswith("/api/artifacts")
+                or self.path.startswith("/auth/") or self.path.startswith("/api/auth/")):
             self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
+        has_conn_header = bool(extra and any(str(key).lower() == "connection" for key in extra))
+        if self.command in ("POST", "PATCH", "DELETE", "PUT") and not has_conn_header:
+            try:
+                body_len = int(self.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError):
+                body_len = 0
+            if body_len > 0 and not getattr(self, "_body_read", False):
+                self.close_connection = True
+                self.send_header("Connection", "close")
         if extra:
             for key, value in extra.items():
                 if isinstance(value, (list, tuple)):
@@ -207,6 +241,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise ValueError("request body too large")
         raw = self.rfile.read(length) if length else b""
+        self._body_read = True
         if not raw.strip():
             raise ValueError("empty JSON body")
         try:
@@ -229,12 +264,15 @@ class CatalogHandler(BaseHTTPRequestHandler):
     def _auth_configured(self) -> bool:
         return bool(os.environ.get("MAKTABA_AUTH_PASSWORD"))
 
-    def _is_authorized(self) -> bool:
+    def _bearer_token(self) -> str:
+        header = self.headers.get("Authorization") or ""
+        if header.lower().startswith("bearer "):
+            return header.split(None, 1)[1].strip()
+        return ""
+
+    def _basic_authorized(self) -> bool:
         if not self._auth_configured():
-            return True
-        path = urlsplit(self.path).path
-        if path in ("/api/health", "/robots.txt"):
-            return True
+            return False
         expected_user = os.environ.get("MAKTABA_AUTH_USER", "maktaba")
         expected_pass = os.environ.get("MAKTABA_AUTH_PASSWORD", "")
         header = self.headers.get("Authorization") or ""
@@ -249,20 +287,113 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return False
         return hmac.compare_digest(user, expected_user) and hmac.compare_digest(password, expected_pass)
 
+    def _ensure_local_admin_user(self):
+        email = os.environ.get("MAKTABA_ADMIN_EMAIL", "admin@localhost")
+        name = os.environ.get("MAKTABA_AUTH_USER", "maktaba")
+        return self.store.upsert_google_user("basic:admin", email, name, "", "")
+
+    def _current_user(self, include_bootstrap: bool = False):
+        bearer = self._bearer_token()
+        if bearer:
+            try:
+                user = self.store.get_user_by_api_token(bearer)
+            except Exception:
+                user = None
+            if user:
+                return user
+        cookie = self._cookies().get(SESSION_COOKIE, "")
+        if cookie:
+            try:
+                user = self.store.get_user_by_auth_session(cookie, include_bootstrap=include_bootstrap)
+            except Exception:
+                user = None
+            if user:
+                return user
+        if self._basic_authorized():
+            try:
+                return self._ensure_local_admin_user()
+            except Exception:
+                return None
+        return None
+
+    def _public_path(self, path: str) -> bool:
+        if path in (
+            "/", "/assistant", "/assistant.html", "/index.html", "/manifest.webmanifest", "/sw.js", "/offline.html",
+            "/robots.txt", "/llms.txt", "/openapi.json", "/api/health", "/api/auth/me", "/api/auth/dev-login",
+            "/api/auth/basic-login", "/auth/google/login", "/auth/google/callback", "/auth/logout", "/.well-known/agent-card.json",
+        ):
+            return True
+        return path.startswith(("/static/", "/icons/", "/.well-known/", "/share/", "/api/public/", "/feed/", "/audio/daily/"))
+
+    def _is_authorized(self) -> bool:
+        path = urlsplit(self.path).path
+        if self._public_path(path):
+            return True
+        if self._current_user() is not None:
+            return True
+        if not self._auth_configured():
+            try:
+                from maktaba import auth as google_auth
+                if not google_auth.google_configured():
+                    return True
+            except Exception:
+                return True
+        return False
+
     def _require_auth(self) -> bool:
         if self._is_authorized():
             return True
+        path = urlsplit(self.path).path
+        if path.startswith("/api/") or path in ("/mcp", "/a2a"):
+            self._json({"error": "authentication required"}, status=401)
+            return False
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="Al-Maktaba", charset="UTF-8"')
+        if self._auth_configured():
+            self.send_header("WWW-Authenticate", 'Basic realm="Al-Maktaba", charset="UTF-8"')
         self.send_header("Content-Length", "0")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         return False
 
+    def _send_file_range(self, file_path: Path, mime: str, filename: str, public: bool = False) -> None:
+        size = file_path.stat().st_size
+        base_headers: Dict[str, Any] = {
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=300" if public else "private, max-age=3600",
+            "Content-Disposition": f'inline; filename="{filename}"',
+        }
+        range_header = self.headers.get("Range")
+        if range_header:
+            parsed = parse_byte_range(range_header, size)
+            if parsed is None:
+                self._begin_response(416, mime, 0, extra={**base_headers, "Content-Range": f"bytes */{size}"})
+                return
+            start, end = parsed
+            status = 206
+            length = end - start + 1
+            extra = {**base_headers, "Content-Range": f"bytes {start}-{end}/{size}"}
+        else:
+            start, end = 0, size - 1
+            status = 200
+            length = size
+            extra = base_headers
+        self._begin_response(status, mime, length, extra=extra)
+        if self.command == "HEAD" or length == 0:
+            return
+        with file_path.open("rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = handle.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -271,12 +402,15 @@ class CatalogHandler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self) -> None:  # noqa: N802
+        self._body_read = False
         if not self._require_auth():
             return
         parts = urlsplit(self.path)
         path = parts.path
         query = parse_qs(parts.query, keep_blank_values=True)
         try:
+            if AssistantWebAPI(self).handle_get(path, query):
+                return
             if path.startswith("/api/"):
                 self._handle_api(path, query)
             else:
@@ -292,21 +426,32 @@ class CatalogHandler(BaseHTTPRequestHandler):
             self._error(500, "internal server error")
 
     def do_POST(self) -> None:  # noqa: N802
+        self._body_read = False
         if not self._require_auth():
+            return
+        if not self._origin_ok():
+            self._error(403, "cross-origin request rejected")
             return
         parts = urlsplit(self.path)
         path = parts.path
+        query = parse_qs(parts.query, keep_blank_values=True)
         try:
+            if AssistantWebAPI(self).handle_post(path, query):
+                return
             if path == "/api/profile":
                 self._handle_profile_post()
             elif path == "/api/chat":
                 self._handle_chat_post()
             elif path == "/mcp":
                 self._handle_mcp_post()
-            elif path.startswith("/api/"):
-                self._error(404, "unknown API endpoint")
             else:
-                self._error(404, "not found")
+                # Let new protocol handlers claim /a2a and bearer MCP before 404.
+                if path == "/a2a" and hasattr(self, "_handle_a2a_post"):
+                    self._handle_a2a_post()
+                elif path.startswith("/api/"):
+                    self._error(404, "unknown API endpoint")
+                else:
+                    self._error(404, "not found")
         except ValueError as exc:
             self._error(400, str(exc))
         except RuntimeError as exc:
@@ -314,6 +459,48 @@ class CatalogHandler(BaseHTTPRequestHandler):
         except BrokenPipeError:
             pass
         except Exception:  # pragma: no cover - defensive
+            traceback.print_exc()
+            self._error(500, "internal server error")
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        self._body_read = False
+        if not self._require_auth():
+            return
+        if not self._origin_ok():
+            self._error(403, "cross-origin request rejected")
+            return
+        path = urlsplit(self.path).path
+        try:
+            if not AssistantWebAPI(self).handle_patch(path):
+                self._error(404, "unknown API endpoint")
+        except ValueError as exc:
+            self._error(400, str(exc))
+        except RuntimeError as exc:
+            self._error(500, str(exc) or "internal server error")
+        except BrokenPipeError:
+            pass
+        except Exception:  # pragma: no cover
+            traceback.print_exc()
+            self._error(500, "internal server error")
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        self._body_read = False
+        if not self._require_auth():
+            return
+        if not self._origin_ok():
+            self._error(403, "cross-origin request rejected")
+            return
+        path = urlsplit(self.path).path
+        try:
+            if not AssistantWebAPI(self).handle_delete(path):
+                self._error(404, "unknown API endpoint")
+        except ValueError as exc:
+            self._error(400, str(exc))
+        except RuntimeError as exc:
+            self._error(500, str(exc) or "internal server error")
+        except BrokenPipeError:
+            pass
+        except Exception:  # pragma: no cover
             traceback.print_exc()
             self._error(500, "internal server error")
 
@@ -327,6 +514,9 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/tts":
             self._handle_tts(query)
+            return
+        if path == "/api/tts/stream":
+            self._handle_tts_stream(query)
             return
         if path == "/api/podcast/episodes":
             self._handle_podcast_episodes(query)
@@ -870,6 +1060,62 @@ class CatalogHandler(BaseHTTPRequestHandler):
         body = cache_path.read_bytes()
         self._send(200, body, "audio/mpeg", extra={"Cache-Control": "public, max-age=86400"})
 
+    def _handle_tts_stream(self, query: Dict[str, list]) -> None:
+        """Stream modern TTS audio chunks progressively (no full-file prebuild)."""
+        from maktaba import speech
+        lang = (self._param(query, "lang") or self._cookie_lang() or "ur").strip().lower()
+        if lang not in SUPPORTED_LANGS:
+            raise ValueError("lang must be ur, ar, en or hi")
+        gender = self._effective_gender(self._param(query, "gender"))
+        text = self._param(query, "text") or ""
+        if not text.strip():
+            book_id = self._param(query, "book_id")
+            if not book_id:
+                raise ValueError("missing required parameter: text or book_id")
+            from maktaba import text as textlib
+            try:
+                page = int(self._param(query, "page", "1") or "1")
+                pages = int(self._param(query, "pages", "1") or "1")
+            except ValueError:
+                raise ValueError("page and pages must be integers")
+            pages = max(1, min(pages, 3))
+            chunks: List[str] = []
+            for offset in range(pages):
+                data = self.library.get_page(lang, book_id, page + offset)
+                if data is None:
+                    if offset == 0:
+                        self._error(404, "book is not available for online reading")
+                        return
+                    break
+                cleaned = textlib.clean_page_text(str(data.get("text") or ""), lang, for_speech=True)
+                ok, _ = textlib.text_quality(cleaned, lang)
+                if ok and cleaned:
+                    chunks.append(cleaned)
+            if not chunks:
+                self._error(404, "no readable text available for speech on this page")
+                return
+            text = textlib.combine_pages(chunks, lang) if len(chunks) > 1 else chunks[0]
+        if len(text) > TTS_MAX_CHARS:
+            raise ValueError(f"text must be at most {TTS_MAX_CHARS} characters")
+        if not text.strip():
+            raise ValueError("text is empty")
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
+        self.end_headers()
+        try:
+            for chunk in speech.stream_speech(text, lang, gender):
+                if not chunk:
+                    continue
+                self.wfile.write(f"{len(chunk):X}\r\n".encode("ascii") + chunk + b"\r\n")
+                self.wfile.flush()
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+        except Exception:
+            self.close_connection = True
+
     def _handle_podcast_episodes(self, query: Dict[str, list]) -> None:
         from maktaba import podcast
 
@@ -1094,6 +1340,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "Allow: /api/daily\n"
                 "Allow: /api/mcp/discover\n"
                 "Allow: /feed/\n"
+                "Allow: /share/\n"
                 "Allow: /openapi.json\n"
                 "Allow: /.well-known/\n"
                 "Allow: /llms.txt\n"
@@ -1106,6 +1353,12 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "Disallow: /api/profile\n"
                 "Disallow: /api/podcast/episodes\n"
                 "Disallow: /api/notebook/export\n"
+                "Disallow: /api/sessions\n"
+                "Disallow: /api/auth/\n"
+                "Disallow: /api/me\n"
+                "Disallow: /api/tokens\n"
+                "Disallow: /api/artifacts/\n"
+                "Disallow: /a2a\n"
                 "Disallow: /mcp\n"
                 "# Reader pages and multi-page audiobook narration use our archived copies.\n"
                 "# Notebook exports are user-initiated for NotebookLM import, not for crawlers.\n"
@@ -1126,6 +1379,11 @@ class CatalogHandler(BaseHTTPRequestHandler):
                 "GET /api/podcast/episodes lists full audiobook-style daily MP3 excerpts; interactive /api/tts narrates continuous "
                 "multi-page chunks for the reader; RSS feeds at /feed/<lang>/<male|female>.xml. User profile gender (POST /api/profile) "
                 "enforces male voices for male profiles and female voices for female profiles across TTS/podcast endpoints.\n"
+                "Chat-first assistant: sign in at / (Google OIDC or configured admin login), build per-user collections in "
+                "agent sessions, generate EPUB/PDF/audio/video artifacts, and share collections publicly at /share/<slug>. "
+                "Per-user assistant API: /api/auth/me, /auth/google/login, /api/sessions, /api/sessions/<id>/messages, "
+                "/api/tokens (bearer tokens shown once; revoke anytime), /api/artifacts/<id>/content, /api/public/sessions/<slug>.\n"
+                "Podcast subscriptions: public RSS feeds at /feed/<ur|ar|en|hi>/<male|female>.xml include all past and newly generated daily episodes.\n"
                 "AI integrations: OpenAPI 3.1 at /openapi.json, ChatGPT plugin manifest at /.well-known/ai-plugin.json, "
                 "MCP manifest at /.well-known/mcp.json, discovery at /api/mcp/discover, and MCP JSON-RPC 2.0 over HTTP at POST /mcp "
                 "(tools: search_books, get_book, get_stats, list_filters, list_authors, get_author, search_library, get_library_book, "
@@ -1155,7 +1413,12 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
 
         extra: Optional[Dict[str, Any]] = None
-        if path in ("/", "/index.html"):
+        if path == "/":
+            assistant_shell = STATIC_DIR / "assistant.html"
+            file_path = assistant_shell if assistant_shell.is_file() else STATIC_DIR / "index.html"
+        elif path in ("/assistant", "/assistant.html"):
+            file_path = STATIC_DIR / "assistant.html"
+        elif path in ("/classic", "/classic.html", "/index.html"):
             file_path = STATIC_DIR / "index.html"
         elif path == "/manifest.webmanifest":
             file_path = STATIC_DIR / "manifest.webmanifest"
@@ -1287,6 +1550,8 @@ def create_server(
     library_db: Optional[str] = None,
     search_client: Optional[Any] = None,
     audio_dir: Optional[str] = None,
+    users_db: Optional[str] = None,
+    artifacts_root: Optional[str] = None,
 ) -> ThreadingHTTPServer:
     catalog = Catalog(db_path)
     lib_path = library_db if library_db is not None else os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite")
@@ -1298,6 +1563,22 @@ def create_server(
     server.search = search  # type: ignore[attr-defined]
     server.audio_dir = str(audio_path)  # type: ignore[attr-defined]
     server.quiet = quiet  # type: ignore[attr-defined]
+    server.rate_limits = {}  # type: ignore[attr-defined]
+    server.rate_lock = threading.Lock()  # type: ignore[attr-defined]
+    if users_db is not None:
+        users_path = users_db
+    elif os.environ.get("MAKTABA_USERS_DB"):
+        users_path = os.environ["MAKTABA_USERS_DB"]
+    else:
+        users_path = str(Path(lib_path).resolve().parent / "users.sqlite")
+    if artifacts_root is None:
+        artifacts_root = str(Path(lib_path).resolve().parent / "user-artifacts")
+    server.accounts = AccountStore(users_path)  # type: ignore[attr-defined]
+    server.assistant = AssistantService(  # type: ignore[attr-defined]
+        server.accounts, catalog, server.library, search,
+        base_url=(os.environ.get("MAKTABA_PUBLIC_BASE_URL") or "").rstrip("/"),
+        artifacts_root=artifacts_root,
+    )
     return server
 
 

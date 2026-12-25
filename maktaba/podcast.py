@@ -489,17 +489,44 @@ def render_rss(
 
     channel_title = title or f"Al-Maktaba Daily Audiobook ({code.upper()} — {normalized_gender.title()})"
     link = _join_url(base_url, f"/feed/{code}/{normalized_gender}.xml")
+    itunes_ns = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+    atom_ns = "http://www.w3.org/2005/Atom"
+    image_url = _join_url(base_url, "/static/icon.svg")
+    description = (
+        f"Daily audiobook excerpts from the Al-Maktaba Library in {code} ({normalized_gender} voice) — "
+        "continuous multi-page readings from archived Islamic books. Past and new episodes are included automatically."
+    )
 
+    ET.register_namespace("itunes", itunes_ns)
+    ET.register_namespace("atom", atom_ns)
     rss = ET.Element("rss", {"version": "2.0"})
     channel = ET.SubElement(rss, "channel")
     ET.SubElement(channel, "title").text = channel_title
     ET.SubElement(channel, "link").text = link
-    ET.SubElement(channel, "description").text = (
-        f"Daily audiobook excerpts from the Al-Maktaba Library in {code} ({normalized_gender} voice) — "
-        "continuous multi-page readings."
-    )
+    ET.SubElement(channel, "description").text = description
     ET.SubElement(channel, "language").text = code
     ET.SubElement(channel, "generator").text = "Al-Maktaba podcast"
+    ET.SubElement(channel, f"{{{atom_ns}}}link", {"href": link, "rel": "self", "type": "application/rss+xml"})
+    image = ET.SubElement(channel, "image")
+    ET.SubElement(image, "url").text = image_url
+    ET.SubElement(image, "title").text = channel_title
+    ET.SubElement(image, "link").text = link
+    ET.SubElement(channel, f"{{{itunes_ns}}}author").text = "Al-Maktaba Library"
+    ET.SubElement(channel, f"{{{itunes_ns}}}explicit").text = "false"
+    ET.SubElement(channel, f"{{{itunes_ns}}}type").text = "episodic"
+    ET.SubElement(channel, f"{{{itunes_ns}}}image", {"href": image_url})
+    ET.SubElement(channel, f"{{{itunes_ns}}}category", {"text": "Education"})
+    owner = ET.SubElement(channel, f"{{{itunes_ns}}}owner")
+    ET.SubElement(owner, f"{{{itunes_ns}}}name").text = "Al-Maktaba Library"
+    if episodes:
+        latest_date = str(episodes[0].get("date") or "")
+        try:
+            d = _dt.date.fromisoformat(latest_date)
+            ET.SubElement(channel, "lastBuildDate").text = email.utils.format_datetime(
+                _dt.datetime(d.year, d.month, d.day, tzinfo=_dt.timezone.utc), usegmt=True
+            )
+        except ValueError:
+            pass
 
     for episode in episodes:
         date = str(episode.get("date") or "")
@@ -529,6 +556,9 @@ def render_rss(
         if episode.get("kind") == "audiobook_excerpt" or episode.get("pages_read"):
             description += " — continuous audiobook excerpt"
         ET.SubElement(item, "description").text = description
+        ET.SubElement(item, f"{{{itunes_ns}}}summary").text = description
+        ET.SubElement(item, f"{{{itunes_ns}}}explicit").text = "false"
+        ET.SubElement(item, f"{{{itunes_ns}}}episodeType").text = "full"
         ET.SubElement(
             item,
             "enclosure",
