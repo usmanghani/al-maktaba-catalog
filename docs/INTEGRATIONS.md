@@ -22,7 +22,7 @@ Inspect with `systemctl list-timers --all`; change schedules by editing `deploy/
 ## Authenticated access
 
 - App-level Basic Auth via `/data/maktaba/secrets/web_auth.env` (`MAKTABA_AUTH_USER`, `MAKTABA_AUTH_PASSWORD`); `/api/health` and `/robots.txt` remain probeable.
-- HTTPS tunnel: `cloudflared-maktaba.service` -> trycloudflare HTTPS endpoint; all pages/API still require Basic Auth.
+- HTTPS tunnel: `cloudflared-whatsapp.service` (`/home/ec2-user/.cloudflared/config.yml`) routes `catalog.maktaba.stream` and `whatomp.maktaba.stream` to the app on `127.0.0.1:8080`; `cloudflared-catalog.service` has a separate tunnel config for the same hostname. Sign-in is handled by the app (Google OIDC / dev login), not Basic Auth.
 - Tailscale is installed; `tailscale up --ssh` requires the owner to authenticate. Recommended long-term: Tailscale Funnel/Cloudflare Access (identity-aware).
 
 ## Claude / oh-my-claude
@@ -60,4 +60,4 @@ Inspect with `systemctl list-timers --all`; change schedules by editing `deploy/
 
 - Browser automation is available through the built-in omp Chromium browser tooling (headless).
 - Installed virtual desktop packages: `Xvfb` (`/usr/bin/Xvfb`) and TigerVNC (`/usr/bin/vncserver`); run a private display with `Xvfb :99`/`vncserver`, never expose VNC publicly.
-- `tailscale` and `cloudflared` are installed; `cloudflared-maktaba.service` is active for HTTPS access.
+- `tailscale` and `cloudflared` are installed; `cloudflared-whatsapp.service` provides the HTTPS tunnels (`catalog.maktaba.stream`, `whatomp.maktaba.stream`).
