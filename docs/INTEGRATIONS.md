@@ -22,7 +22,7 @@ Inspect with `systemctl list-timers --all`; change schedules by editing `deploy/
 ## Authenticated access
 
 - App-level Basic Auth via `/data/maktaba/secrets/web_auth.env` (`MAKTABA_AUTH_USER`, `MAKTABA_AUTH_PASSWORD`); `/api/health` and `/robots.txt` remain probeable.
-- HTTPS tunnel: `cloudflared-whatsapp.service` (`/home/ec2-user/.cloudflared/config.yml`) routes `catalog.maktaba.stream` and `whatomp.maktaba.stream` to the app on `127.0.0.1:8080`; `cloudflared-catalog.service` has a separate tunnel config for the same hostname. Sign-in is handled by the app (Google OIDC / dev login), not Basic Auth.
+- HTTPS tunnel: `cloudflared-whatsapp.service` (`/home/ec2-user/.cloudflared/config.yml`) routes `catalog.maktaba.stream` and `whatomp.maktaba.stream` to the app. Sign-in is handled by the app (Google OIDC / dev login), not Basic Auth.
 - Tailscale is installed; `tailscale up --ssh` requires the owner to authenticate. Recommended long-term: Tailscale Funnel/Cloudflare Access (identity-aware).
 
 ## Claude / oh-my-claude
