@@ -163,6 +163,29 @@ class NewSourceTests(unittest.TestCase):
 
 
 
+class HanafiMaktabaTests(unittest.TestCase):
+    def test_parse_books_pdf_urls_and_fann(self):
+        from sources import hanafimaktaba
+        catalog = ('window.CAT={"books":['
+                   '{"key":"hidaya","kind":"f","nm":"الهداية","au":"المرغيناني (ت 593هـ)","role":"متن","ed":"دار الكتب"},'
+                   '{"key":"nawawi","kind":"h","nm":"المنهاج شرح صحيح مسلم","au":"النووي","role":"شرح","ed":""}]};')
+        deploy = ('window.PDFS={'
+                  '"hidaya":[["1","pdf/hidaya-1.pdf",100,"الهداية - ج 1.pdf"],'
+                  '["2","pdf/hidaya-2.pdf",200,"الهداية - ج 2.pdf"]],'
+                  '"nawawi":[["1","scans/nawawi-1.pdf",300,"المنهاج شرح صحيح مسلم - ج 1.pdf"]]};')
+        books = hanafimaktaba.parse(catalog, deploy)
+        self.assertEqual([b["id"] for b in books], ["hanafimaktaba:hidaya", "hanafimaktaba:nawawi"])
+        self.assertEqual(books[0]["pdf"], "https://hanafimaktaba.pages.dev/pdf/hidaya-1.pdf")
+        self.assertEqual(books[1]["pdf"], "https://hanafimaktaba.pages.dev/scans/nawawi-1.pdf")
+        self.assertEqual(books[0]["title"], "الهداية")
+        self.assertEqual(books[1]["title"], "المنهاج شرح صحيح مسلم")
+        self.assertEqual(books[0]["fann"], "fiqh")
+        self.assertEqual(books[1]["fann"], "sharh_hadith")
+        self.assertTrue(all(b["lang"] == "ar" for b in books))
+        self.assertEqual(books[0]["page"], "https://hanafimaktaba.pages.dev/#/b/hidaya")
+        self.assertEqual(books[0]["description"], "دار الكتب")
+
+
 class SectionsTest(unittest.TestCase):
     def test_books_about_books(self):
         for t in ("كشف الظنون عن أسامي الكتب والفنون", "الفهرست", "تعارف درس نظامی", "المجمل المعدد لتالیفات المجدد"):

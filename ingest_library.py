@@ -519,6 +519,17 @@ def ingest_one(
             index_book(con, lang, book_id)
         return "exists"
 
+    site_pages = None
+    if cand.get("source") == "hanafimaktaba":
+        try:
+            from maktaba.hanafi_text import fetch_pages
+            key = str(book_id).split(":", 1)[-1]
+            fetched = [normalize_text(p, "hanafimaktaba") for p in fetch_pages(key)]
+            if sum(len(p) for p in fetched) >= min_text_chars:
+                site_pages = fetched[:12000]
+        except Exception:
+            site_pages = None
+
     tmpdir = Path(tempfile.mkdtemp(prefix="book-", dir=str(work_dir)))
     try:
         pdf_path = tmpdir / "book.pdf"
@@ -528,68 +539,78 @@ def ingest_one(
         pdf_size = 0
         sha = ""
         resolved_pdf_url = ""
-        if pdf_url:
-            ok, kind, size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
-            if not ok or kind != "pdf":
-                return f"skip:download:{kind}"
-            pdf_size = size
-        elif cand.get("source") == "archive" or cand.get("archive_item"):
-            archive_id = str(cand.get("archive_item") or book_id)
-            preferred = cand.get("archive_pdf") or preferred_archive_pdf
-            resolved = resolve_archive_item(archive_id, max_bytes, preferred_pdf=preferred)
-            if not resolved:
-                return "skip:archive_no_single_pdf"
-            pdf_url = resolved["pdf_url"]
-            resolved_pdf_url = pdf_url
-            txt_url = resolved["txt_url"]
-            ok, kind, size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
-            if not ok or kind != "pdf":
-                return f"skip:download:{kind}"
-            pdf_size = size
-        else:
-            return "skip:no_pdf_url"
-
         text_source = "pdftotext"
-        raw_text = extract_pdf_text(pdf_path)
-        pdf_pages = pdf_page_count(pdf_path)
-        page_aligned = 0 < pdf_pages == raw_text.count("\f")
-        text = normalize_text(raw_text, cand.get("source") or "")
-        if txt_url:
-            try:
-                req = urllib.request.Request(txt_url, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(req, timeout=45) as resp:
-                    raw = resp.read(min(8 * 1024 * 1024, 4 * 1024 * 1024))
-                djvu = normalize_text(raw.decode("utf-8", "replace"))
-                pdf_ok, _ = text_quality_ok(text, lang)
-                djvu_ok, _ = text_quality_ok(djvu, lang)
-                if len(djvu) > len(text) or (djvu_ok and not pdf_ok):
-                    try:
-                        paged = paged_archive_text(txt_url, pdf_pages)
-                    except (OSError, ValueError, SyntaxError):  # ElementTree's ParseError is a SyntaxError.
-                        paged = ""
-                    # Unpaged text is still searchable; realign_library.py retries its page numbers.
-                    text, page_aligned = paged or djvu, bool(paged)
-                    text_source = "archive_djvu"
-            except Exception:
-                pass
+        page_aligned = 0
+        if site_pages is not None:
+            pages = site_pages
+            text = "\n\n\f\n\n".join(pages)
+            page_count = len(pages)
+            text_source = "site_text"
+            quality_ok, quality_reason = text_quality_ok(text, lang)
+            if not quality_ok:
+                return f"skip:{quality_reason}"
+        else:
+            if pdf_url:
+                ok, kind, size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
+                if not ok or kind != "pdf":
+                    return f"skip:download:{kind}"
+                pdf_size = size
+            elif cand.get("source") == "archive" or cand.get("archive_item"):
+                archive_id = str(cand.get("archive_item") or book_id)
+                preferred = cand.get("archive_pdf") or preferred_archive_pdf
+                resolved = resolve_archive_item(archive_id, max_bytes, preferred_pdf=preferred)
+                if not resolved:
+                    return "skip:archive_no_single_pdf"
+                pdf_url = resolved["pdf_url"]
+                resolved_pdf_url = pdf_url
+                txt_url = resolved["txt_url"]
+                ok, kind, size, sha = download_pdf_cached(pdf_url, pdf_path, max_bytes)
+                if not ok or kind != "pdf":
+                    return f"skip:download:{kind}"
+                pdf_size = size
+            else:
+                return "skip:no_pdf_url"
 
-        if len(text) < min_text_chars:
-            return f"skip:no_text:{len(text)}"
-        quality_ok, quality_reason = text_quality_ok(text, lang)
-        if not quality_ok:
-            return f"skip:{quality_reason}"
+            raw_text = extract_pdf_text(pdf_path)
+            pdf_pages = pdf_page_count(pdf_path)
+            page_aligned = 0 < pdf_pages == raw_text.count("\f")
+            text = normalize_text(raw_text, cand.get("source") or "")
+            if txt_url:
+                try:
+                    req = urllib.request.Request(txt_url, headers={"User-Agent": USER_AGENT})
+                    with urllib.request.urlopen(req, timeout=45) as resp:
+                        raw = resp.read(min(8 * 1024 * 1024, 4 * 1024 * 1024))
+                    djvu = normalize_text(raw.decode("utf-8", "replace"))
+                    pdf_ok, _ = text_quality_ok(text, lang)
+                    djvu_ok, _ = text_quality_ok(djvu, lang)
+                    if len(djvu) > len(text) or (djvu_ok and not pdf_ok):
+                        try:
+                            paged = paged_archive_text(txt_url, pdf_pages)
+                        except (OSError, ValueError, SyntaxError):  # ElementTree's ParseError is a SyntaxError.
+                            paged = ""
+                        # Unpaged text is still searchable; realign_library.py retries its page numbers.
+                        text, page_aligned = paged or djvu, bool(paged)
+                        text_source = "archive_djvu"
+                except Exception:
+                    pass
 
-        pages = split_pages(text)
-        if not pages:
-            return "skip:no_pages"
-        # cap extremely long OCR dumps per book (keep first 2000 pages)
-        pages = pages[:2000]
-        page_count = len(pages)
+            if len(text) < min_text_chars:
+                return f"skip:no_text:{len(text)}"
+            quality_ok, quality_reason = text_quality_ok(text, lang)
+            if not quality_ok:
+                return f"skip:{quality_reason}"
+
+            pages = split_pages(text)
+            if not pages:
+                return "skip:no_pages"
+            # cap extremely long OCR dumps per book (keep first 2000 pages)
+            pages = pages[:2000]
+            page_count = len(pages)
 
         fann = (cand.get("fann") or "").strip() or "other"
         slug = slug_for(lang, book_id)
         prefix = f"library/{lang}/{fann}/{slug}"
-        original_key = f"{prefix}/book.pdf"
+        original_key = "" if site_pages is not None else f"{prefix}/book.pdf"
         text_key = f"{prefix}/content.txt"
         meta_key = f"{prefix}/metadata.json"
 
@@ -623,7 +644,8 @@ def ingest_one(
         meta_path = tmpdir / "metadata.json"
         meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=1), encoding="utf-8")
 
-        aws_upload(profile, bucket, original_key, pdf_path, "application/pdf")
+        if site_pages is None:
+            aws_upload(profile, bucket, original_key, pdf_path, "application/pdf")
         aws_upload(profile, bucket, text_key, content_path, "text/plain; charset=utf-8")
         aws_upload(profile, bucket, meta_key, meta_path, "application/json")
 

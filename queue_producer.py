@@ -33,6 +33,11 @@ DEFAULT_REGISTRY = ROOT / "sources.json"
 DEFAULT_WORKERS = 8
 
 DEFAULT_SKIP_SOURCES: Set[str] = set()
+# Sources whose PDFs exceed the worker's default 20 MB cap; the worker honours a
+# per-task max_mb payload up to 200 MB (hanafimaktaba's largest volume is 155 MB).
+SOURCE_TASK_PAYLOADS: Dict[str, Dict[str, Any]] = {
+    "hanafimaktaba": {"max_mb": 200},
+}
 
 # SQL ordering priorities: text-rich sources first, archive.org OCR next, scanned PDFs last.
 PRIORITY_SQL = """
@@ -44,6 +49,7 @@ CASE
   WHEN c.source = 'alahazratnetwork' THEN 800
   WHEN c.source = 'aswajabooks' THEN 750
   WHEN c.source = 'gdrive' THEN 700
+  WHEN c.source = 'hanafimaktaba' THEN 720
   WHEN c.source = 'archive' AND c.lang = 'hi' THEN 650
   WHEN c.source = 'archive' THEN 500
   WHEN c.source = 'archivefile' THEN 300
@@ -102,7 +108,7 @@ def build_sql(langs: List[str], skip: Set[str], archive: bool, per_source_batch:
     if archive:
         conditions.append("(c.source = 'archive' OR (c.pdf IS NOT NULL AND c.pdf != ''))")
     else:
-        conditions.append("c.pdf IS NOT NULL AND c.pdf != ''")
+        conditions.append("((c.pdf IS NOT NULL AND c.pdf != '') OR c.source = 'hanafimaktaba')")
     # Limit each (source, lang) bucket per producer cycle so 8 workers are not head-of-line blocked
     # by a single host's per-source concurrency limit.
     sql = f"""
@@ -193,7 +199,11 @@ def enqueue_cycle(
         if len(candidates) >= budget:
             break
         # Re-check known set inside the transaction-ish loop; INSERT OR IGNORE is the backstop.
-        candidates.append(dict(r))
+        candidate = dict(r)
+        extra = SOURCE_TASK_PAYLOADS.get(candidate.get("source") or "")
+        if extra:
+            candidate["payload"] = dict(extra)
+        candidates.append(candidate)
     if not candidates:
         log("NO CANDIDATES: catalog/queue/library exhausted or filters exclude all")
         return 0

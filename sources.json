@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-21",
+  "updated": "2026-12-26",
   "description": "Source registry for Al-Maktaba catalog + ingestion queue. Existing entries mirror upstream harvest/sources/*.py; planned entries are candidates for new connectors (verify terms/rights before enabling).",
   "sources": [
     {
@@ -14,6 +14,18 @@
       "producer_skip": false,
       "queue_priority": 900,
       "notes": "Use pdftotext; quality gates reject legacy/watermark text."
+    },
+    {
+      "id": "hanafimaktaba",
+      "name": "Hanafi Maktaba (المكتبة الفقهية الحنفية)",
+      "kind": "static-site+pdf",
+      "status": "active",
+      "content": "static pages.dev site; 135 Arabic Hanafi works (130 with typed page text in lib/<key>/c*.js chunks, 5 PDF-only; 538 deployed PDF volumes in deploy.js)",
+      "languages": ["ar"],
+      "catalog_records": 135,
+      "producer_skip": false,
+      "queue_priority": 820,
+      "notes": "Parse window.CAT from lib/catalog.js and window.PDFS from deploy.js; typed text comes from lib/<key>/c<chunk>.js (maktaba/hanafi_text.py), PDF fallback max_mb=200; source page https://hanafimaktaba.pages.dev/#/b/<key>."
     },
     {
       "id": "alahazratnetwork",

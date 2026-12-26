@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.dirname(__file__))
 import telegram
 from sections import is_darsi, is_manuscript, is_taaruf
-from sources import alahazratnet, alahazratnetwork, alarifeen, archive_accounts, archive_items, blogger, dawateislami, gdrive, islamtheworld, kitabosunnat, rekhta, scribd
+from sources import alahazratnet, alahazratnetwork, alarifeen, archive_accounts, archive_items, blogger, dawateislami, gdrive, hanafimaktaba, islamtheworld, kitabosunnat, rekhta, scribd
 from classify import _VOL, FANN_LABELS, century_of, clean_title, detect_fann, is_generic, norm, volume_of, work_key  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -317,6 +317,7 @@ def main():
     SITES = [
         ("dawateislami", dawateislami, "دعوت اسلامی", "ahlesunnat"),
         ("alahazratnetwork", alahazratnetwork, "اعلیٰ حضرت نیٹ ورک", "ahlesunnat"),
+        ("hanafimaktaba", hanafimaktaba, "المكتبة الفقهية الحنفية", ""),
         ("alahazratnet", alahazratnet, "alahazrat.net", "ahlesunnat"),
         # Sultan Bahoo's books and the Sarwari Qadri order's own; the order's later authors are not in
         # data/authors.csv, so their maslak stays unidentified
