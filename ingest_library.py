@@ -519,12 +519,16 @@ def ingest_one(
             index_book(con, lang, book_id)
         return "exists"
 
+    source = cand.get("source") or ""
     site_pages = None
-    if cand.get("source") == "hanafimaktaba":
+    if source in ("hanafimaktaba", "mawsua"):
         try:
-            from maktaba.hanafi_text import fetch_pages
+            if source == "hanafimaktaba":
+                from maktaba.hanafi_text import fetch_pages
+            else:
+                from maktaba.mawsua_text import fetch_pages
             key = str(book_id).split(":", 1)[-1]
-            fetched = [normalize_text(p, "hanafimaktaba") for p in fetch_pages(key)]
+            fetched = [normalize_text(p, source) for p in fetch_pages(key)]
             if sum(len(p) for p in fetched) >= min_text_chars:
                 site_pages = fetched[:12000]
         except Exception:

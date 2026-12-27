@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "description": "Source registry for Al-Maktaba catalog + ingestion queue. Existing entries mirror upstream harvest/sources/*.py; planned entries are candidates for new connectors (verify terms/rights before enabling).",
   "sources": [
     {
@@ -26,6 +26,30 @@
       "producer_skip": false,
       "queue_priority": 820,
       "notes": "Parse window.CAT from lib/catalog.js and window.PDFS from deploy.js; typed text comes from lib/<key>/c<chunk>.js (maktaba/hanafi_text.py), PDF fallback max_mb=200; source page https://hanafimaktaba.pages.dev/#/b/<key>."
+    },
+    {
+      "id": "ihya",
+      "name": "Ihya (ihya.in) — دار إحياء تراث علماء الهند",
+      "kind": "json",
+      "status": "active_metadata_only",
+      "content": "44,971 cataloged Indian Islamic manuscripts (Arabic/Persian/Urdu/Hindi) with bilingual metadata; no downloadable PDFs (site PDF button is preview/order only); 12 have cover images",
+      "languages": ["ar", "ur", "hi", "en"],
+      "catalog_records": 44971,
+      "producer_skip": true,
+      "queue_priority": 0,
+      "notes": "Discover hashed /data/manuscripts.<hash>.json from the home page config; one metadata record per ms_id, linked to https://ihya.in/manuscripts/<ms_id>. Language map: Arabic/Persian/Turkish/Pashto→ar, Urdu→ur, Hindi/Telugu/Gurmukhi/Sanskrit/Gujarati→hi, English→en. Manuscripts are marked for the makhtutat section."
+    },
+    {
+      "id": "mawsua",
+      "name": "Mawsua al-Hanafiyya (موسوعة الحنفية)",
+      "kind": "json-api+text",
+      "status": "active",
+      "content": "2,380 Hanafi books in 19 collections; typed page text served by /api/books/<id>/pages?chunk=N (40 pages/chunk); no PDFs",
+      "languages": ["ar"],
+      "catalog_records": 2380,
+      "producer_skip": false,
+      "queue_priority": 830,
+      "notes": "Catalogue parsed from the home page Next.js flight payload (categories[].books, deduped by id). Text is fetched per book by maktaba/mawsua_text.py and stored text-only; source page https://www.mawsua.com/book/<id>."
     },
     {
       "id": "alahazratnetwork",

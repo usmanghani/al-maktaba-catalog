@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.dirname(__file__))
 import telegram
 from sections import is_darsi, is_manuscript, is_taaruf
-from sources import alahazratnet, alahazratnetwork, alarifeen, archive_accounts, archive_items, blogger, dawateislami, gdrive, hanafimaktaba, islamtheworld, kitabosunnat, rekhta, scribd
+from sources import alahazratnet, alahazratnetwork, alarifeen, archive_accounts, archive_items, blogger, dawateislami, gdrive, hanafimaktaba, ihya, islamtheworld, kitabosunnat, mawsua, rekhta, scribd
 from classify import _VOL, FANN_LABELS, century_of, clean_title, detect_fann, is_generic, norm, volume_of, work_key  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -318,6 +318,7 @@ def main():
         ("dawateislami", dawateislami, "دعوت اسلامی", "ahlesunnat"),
         ("alahazratnetwork", alahazratnetwork, "اعلیٰ حضرت نیٹ ورک", "ahlesunnat"),
         ("hanafimaktaba", hanafimaktaba, "المكتبة الفقهية الحنفية", ""),
+        ("mawsua", mawsua, "موسوعة الحنفية", ""),
         ("alahazratnet", alahazratnet, "alahazrat.net", "ahlesunnat"),
         # Sultan Bahoo's books and the Sarwari Qadri order's own; the order's later authors are not in
         # data/authors.csv, so their maslak stays unidentified
@@ -329,6 +330,8 @@ def main():
         ("archivefile", archive_items, "archive.org (مجموعے)", ""),
         # Rekhta's Islamiyat and Sufism books: read on Rekhta only (no PDF there), mixed maslaks
         ("rekhta", rekhta, "ریختہ (rekhta.org)", ""),
+        # Ihya's manuscript catalog: metadata-only (no downloadable PDFs on the site)
+        ("ihya", ihya, "دار إحياء تراث علماء الهند", ""),
         # Scribd documents listed by hand in data/scribd.csv (Scribd allows no automatic reading)
         ("scribd", scribd, "Scribd", ""),
         # public Google Drive folders of books, listed in data/gdrive-folders.csv
@@ -472,6 +475,8 @@ def main():
                 book_maslak = site_maslak or b["site_maslak"]
             if b.get("darsiyat"):
                 darsi_ids.add(b["id"])
+            if b.get("manuscript"):
+                manuscript_ids.add(b["id"])
             wk = work_key(display)
             records.append([
                 b["id"], display[:200], site_author[:120],

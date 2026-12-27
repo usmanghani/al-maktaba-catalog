@@ -50,6 +50,7 @@ CASE
   WHEN c.source = 'aswajabooks' THEN 750
   WHEN c.source = 'gdrive' THEN 700
   WHEN c.source = 'hanafimaktaba' THEN 720
+  WHEN c.source = 'mawsua' THEN 830
   WHEN c.source = 'archive' AND c.lang = 'hi' THEN 650
   WHEN c.source = 'archive' THEN 500
   WHEN c.source = 'archivefile' THEN 300
@@ -108,7 +109,7 @@ def build_sql(langs: List[str], skip: Set[str], archive: bool, per_source_batch:
     if archive:
         conditions.append("(c.source = 'archive' OR (c.pdf IS NOT NULL AND c.pdf != ''))")
     else:
-        conditions.append("((c.pdf IS NOT NULL AND c.pdf != '') OR c.source = 'hanafimaktaba')")
+        conditions.append("((c.pdf IS NOT NULL AND c.pdf != '') OR c.source IN ('hanafimaktaba', 'mawsua'))")
     # Limit each (source, lang) bucket per producer cycle so 8 workers are not head-of-line blocked
     # by a single host's per-source concurrency limit.
     sql = f"""

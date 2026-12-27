@@ -186,6 +186,70 @@ class HanafiMaktabaTests(unittest.TestCase):
         self.assertEqual(books[0]["description"], "دار الكتب")
 
 
+class IhyaTests(unittest.TestCase):
+    def test_parse_manuscripts_metadata(self):
+        from sources import ihya
+        page = '<script>window.__IHYA_DATA__={"ms":"/data/manuscripts.abc123.json","sch":"/data/scholars.x.json"}</script>'
+        self.assertEqual(ihya.find_data_url(page), "https://ihya.in/data/manuscripts.abc123.json")
+        rows = [
+            {"ms_id": "MS-0001", "title_ar": "حجة الله البالغة", "title_en": "Hujjat Allah al-Balighah",
+             "author_ar": "الشاه ولي الله الدهلوي", "subject_en": "Hadith & Prophetic Traditions",
+             "language_en": "Arabic", "copy_date_en": "1215 AH / 1800 CE", "cover_img": "assets/ms1.jpg",
+             "incipit_ar": "الحمد لله"},
+            {"ms_id": "MS-0002", "title_ar": "الفوز الكبير", "title_en": "Al-Fawz al-Kabir",
+             "author_en": "Shah Wali Allah", "subject_en": "Principles of Jurisprudence (Usul al-Fiqh)",
+             "language_en": "Persian", "year": "1180"},
+            {"ms_id": "MS-0003", "title_ar": "کتاب", "author_ar": "عالم",
+             "subject_en": "Quranic Exegesis (Tafsir)", "language_en": "Urdu"},
+            {"ms_id": "MS-0004", "title_ar": "", "title_en": "English work", "author_en": "Author",
+             "subject_en": "Logic & Philosophy", "language_en": "Hindi"},
+        ]
+        books = ihya.parse(rows)
+        self.assertEqual([b["id"] for b in books],
+                         ["ihya:MS-0001", "ihya:MS-0002", "ihya:MS-0003", "ihya:MS-0004"])
+        self.assertEqual(books[0]["lang"], "ar")
+        self.assertEqual(books[1]["lang"], "ar")
+        self.assertEqual(books[2]["lang"], "ur")
+        self.assertEqual(books[3]["lang"], "hi")
+        self.assertEqual(books[0]["fann"], "hadith")
+        self.assertEqual(books[1]["fann"], "usul_fiqh")
+        self.assertEqual(books[2]["fann"], "tafsir")
+        self.assertEqual(books[3]["fann"], "mantiq")
+        self.assertEqual(books[0]["page"], "https://ihya.in/manuscripts/MS-0001")
+        self.assertEqual(books[0]["cover"], "https://ihya.in/assets/ms1.jpg")
+        self.assertEqual(books[0]["year"], "1800")
+        self.assertTrue(all(b["pdf"] == "" and b["manuscript"] for b in books))
+
+
+class MawsuaTests(unittest.TestCase):
+    def test_parse_page_and_books(self):
+        import json as _json
+        from sources import mawsua
+        payload = {"categories": [
+            {"id": 1, "name": "المذهب الحنفي", "books": [
+                {"id": 40929, "title": "مختصر القدوري", "authorName": "القدوري", "discipline": "fiqh",
+                 "categoryName": "المذهب الحنفي", "deathYearAH": 428},
+                {"id": 2, "title": "كتاب في الأصول", "authorShort": "مؤلف", "discipline": "usul",
+                 "categoryName": "أصول فقه الحنفية"}]},
+            {"id": 2, "name": "أصول فقه الحنفية", "books": [
+                {"id": 2, "title": "كتاب في الأصول", "authorShort": "مؤلف", "discipline": "usul",
+                 "categoryName": "أصول فقه الحنفية"}]},
+        ]}
+        inner = '0:["$","div",null,' + _json.dumps(payload, ensure_ascii=False) + ']'
+        html = '<script>self.__next_f.push([1,' + _json.dumps(inner, ensure_ascii=False) + '])</script>'
+        raw = mawsua.books_from_page(html)
+        self.assertEqual(sorted(b["id"] for b in raw), [2, 40929])
+        books = mawsua.parse(raw)
+        self.assertEqual(len(books), 2)
+        by_id = {b["id"]: b for b in books}
+        self.assertEqual(by_id["mawsua:40929"]["page"], "https://www.mawsua.com/book/40929")
+        self.assertEqual(by_id["mawsua:40929"]["author"], "القدوري")
+        self.assertEqual(by_id["mawsua:40929"]["fann"], "fiqh")
+        self.assertEqual(by_id["mawsua:2"]["fann"], "usul_fiqh")
+        self.assertEqual(by_id["mawsua:2"]["author"], "مؤلف")
+        self.assertTrue(all(b["pdf"] == "" and b["lang"] == "ar" for b in books))
+
+
 class SectionsTest(unittest.TestCase):
     def test_books_about_books(self):
         for t in ("كشف الظنون عن أسامي الكتب والفنون", "الفهرست", "تعارف درس نظامی", "المجمل المعدد لتالیفات المجدد"):
