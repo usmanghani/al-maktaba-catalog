@@ -1,0 +1,22 @@
+[Unit]
+Description=Al-Maktaba searchable PDF builder (original PDFs untouched)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+EnvironmentFile=-/data/maktaba/secrets/ocr.env
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/scripts/build_searchable_pdf.py --all-vlm-complete --limit 50
+TimeoutStartSec=1800
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=1G
+MemoryMax=1500M
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal

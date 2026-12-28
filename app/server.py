@@ -862,16 +862,22 @@ class CatalogHandler(BaseHTTPRequestHandler):
         if end - start + 1 > 1000:
             raise ValueError("download range is limited to 1000 pages")
         fmt = (self._param(query, "format") or "txt").lower()
-        if fmt not in ("txt", "md", "epub", "pdf"):
-            raise ValueError("format must be txt, md, epub or pdf")
+        if fmt not in ("txt", "md", "epub", "pdf", "searchable_pdf"):
+            raise ValueError("format must be txt, md, epub, pdf or searchable_pdf")
         title = str(book.get("title") or book_id)
         author = str(book.get("author") or "")
-        if fmt == "pdf":
+        if fmt in ("pdf", "searchable_pdf"):
             if start != 1 or end != page_count:
                 raise ValueError("PDF is available for the full book; use epub or txt for page ranges")
-            s3_key = str(book.get("original_key") or "")
-            if not s3_key:
-                raise ValueError("archived PDF is not available for this book")
+            if fmt == "pdf":
+                s3_key = str(book.get("original_key") or "")
+                if not s3_key:
+                    raise ValueError("archived PDF is not available for this book")
+            else:
+                from maktaba import searchable as searchable_pdf
+                s3_key = searchable_pdf.get_key(lang, book_id)
+                if not s3_key:
+                    raise ValueError("searchable PDF is not available yet for this book")
             bucket = os.environ.get("MAKTABA_BUCKET", "usmanghani-agentfs")
             try:
                 proc = subprocess.run(

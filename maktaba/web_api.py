@@ -526,6 +526,11 @@ class AssistantWebAPI:
             if result:
                 result["first_page"] = min(first, max(1, result["page_count"]))
                 result["last_page"] = min(last or result["page_count"], result["page_count"])
+                try:
+                    from maktaba import searchable as searchable_pdf
+                    result["searchable_pdf"] = searchable_pdf.is_available(lang, book_id)
+                except Exception:
+                    result["searchable_pdf"] = False
         else:
             try:
                 page = int(self.h._param(query, "page") or first)

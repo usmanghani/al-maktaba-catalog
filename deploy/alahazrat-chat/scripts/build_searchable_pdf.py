@@ -203,13 +203,50 @@ def build(book_id: str, force: bool = False) -> int:
     return 0
 
 
+def complete_books(limit: int = 0):
+    con = connect(settings_from_env())
+    try:
+        with con.cursor() as cur:
+            cur.execute(
+                "SELECT l.lang, l.book_id, l.page_count, COUNT(p.page_no) n "
+                "FROM library l LEFT JOIN library_pages p ON p.lang=l.lang AND p.book_id=l.book_id "
+                "WHERE l.content_source='vlm_ocr' AND l.page_count>0 "
+                "GROUP BY l.lang,l.book_id,l.page_count HAVING n>=l.page_count "
+                "ORDER BY l.page_count ASC, l.book_id"
+            )
+            rows = cur.fetchall()
+        out = []
+        for r in rows:
+            if isinstance(r, dict):
+                lang, bid = r["lang"], r["book_id"]
+            else:
+                lang, bid = r[0], r[1]
+            p = SEARCHABLE_ROOT / str(lang) / (safe_name(bid) + ".pdf")
+            if p.is_file():
+                continue
+            out.append((str(lang), str(bid)))
+            if limit and len(out) >= limit:
+                break
+        return out
+    finally:
+        con.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--book-id", action="append", required=True)
+    ap.add_argument("--book-id", action="append", default=[])
+    ap.add_argument("--all-complete", action="store_true")
+    ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
+    jobs = list(args.book_id)
+    if args.all_complete:
+        jobs.extend(bid for _lang, bid in complete_books(args.limit))
+    if not jobs:
+        print("nothing to do", flush=True)
+        return 0
     rc = 0
-    for bid in args.book_id:
+    for bid in jobs:
         try:
             r = build(bid, force=args.force)
         except Exception as exc:

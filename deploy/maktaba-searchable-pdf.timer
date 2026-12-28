@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodically build searchable PDF copies for completed OCR books
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+RandomizedDelaySec=30
+Unit=maktaba-searchable-pdf.service
+
+[Install]
+WantedBy=timers.target

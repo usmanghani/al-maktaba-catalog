@@ -438,7 +438,8 @@
     });
     const items = [copy];
     if (embedded) items.push(link('Open in a new tab', '/read?' + new URLSearchParams({ lang: lang, id: bookId })));
-    if (info.image_available) items.push(link('Download PDF', base + '&format=pdf'));
+    if (info.image_available) items.push(link(info.searchable_pdf ? 'Download original PDF' : 'Download PDF', base + '&format=pdf'));
+    if (info.searchable_pdf) items.push(link('Download searchable PDF (clean copy)', base + '&format=searchable_pdf'));
     items.push(link('Download EPUB', base + '&format=epub', true));
     if (/^https?:/.test(book.source_page || '')) items.push(link('View original source', book.source_page));
     $('menuList').replaceChildren(...items);
