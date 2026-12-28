@@ -26,6 +26,7 @@ from maktaba.mysql_store import connect, settings_from_env  # noqa: E402
 SITE_ROOT = Path(os.environ.get("MAKTABA_BOOKS_ROOT", "/home/wp_n7efp3/alahazratnetwork.org"))
 WP_DB = "alahazratnetwork_org_1"
 SITE_URL = "https://www.alahazratnetwork.org"
+SEARCHABLE_ROOT = SITE_ROOT / "searchable-pdfs"
 DEFAULT_OUT = [
     "/home/wp_n7efp3/alahazratnetwork.org/ocr-viewer",
     "/home/wp_n7efp3/chat.alahazratnetwork.org/ocr",
@@ -35,6 +36,19 @@ DEFAULT_OUT = [
 
 def quote_path(rel: str) -> str:
     return SITE_URL + "/" + urllib.parse.quote(rel.lstrip("/"), safe="/")
+
+
+def safe_book_name(book_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", book_id).strip("-") or "book"
+
+
+def searchable_pdf_url(book_id: str, lang: str) -> str:
+    if not lang:
+        return ""
+    p = SEARCHABLE_ROOT / lang / (safe_book_name(book_id) + ".pdf")
+    if not p.is_file():
+        return ""
+    return f"{SITE_URL}/searchable-pdfs/{lang}/{safe_book_name(book_id)}.pdf?v={int(p.stat().st_mtime)}"
 
 
 def local_rel_from_meta(meta: str) -> tuple[str, str]:
@@ -120,6 +134,7 @@ def build_data() -> dict:
             "in_library": bool(lr),
             "has_pdf": has_pdf,
             "pdf_url": quote_path(local_path) if has_pdf else (wp_url or ""),
+            "searchable_pdf_url": searchable_pdf_url(bid, lang),
             "page_chars": page_chars,
         }
     # Include any library alahazratnetwork books that are not WPDM posts in the root site.
@@ -149,6 +164,7 @@ def build_data() -> dict:
             "page_aligned": int(lr.get("page_aligned") or 0),
             "in_library": True, "has_pdf": has_pdf,
             "pdf_url": quote_path(local_path) if has_pdf else "",
+            "searchable_pdf_url": searchable_pdf_url(bid, str(lr.get("lang") or cr.get("lang") or "")),
             "page_chars": page_chars,
         }
     rows = list(books.values())

@@ -87,11 +87,22 @@
   function openPagePanel(b, page, chars) {
     const panel = $('#pagePanel'), backdrop = $('#pageBackdrop'), frame = $('#pageFrame'), noPdf = $('#pageNoPdf');
     if (!panel || !backdrop) return;
+    const viewUrl = b.searchable_pdf_url || b.pdf_url || '';
     $('#pageTitle').textContent = (b.title || b.id) + ' — page ' + page;
-    $('#pageMeta').textContent = (b.lang ? (langLabel[b.lang] || b.lang) + ' · ' : '') + b.id + ' · ' + pageStatusText(chars);
-    if (b.pdf_url) {
+    $('#pageMeta').textContent = (b.lang ? (langLabel[b.lang] || b.lang) + ' · ' : '') + b.id + ' · ' + pageStatusText(chars)
+      + (b.searchable_pdf_url ? ' · searchable copy' : '');
+    const links = $('#pageLinks'); if (links) links.innerHTML = '';
+    if (links) {
+      if (b.searchable_pdf_url) {
+        const a = el('a', '', 'Open searchable PDF'); a.href = b.searchable_pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; links.append(a);
+      }
+      if (b.pdf_url) {
+        const a = el('a', '', 'Open original PDF (untouched)'); a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; links.append(a);
+      }
+    }
+    if (viewUrl) {
       frame.hidden = false; noPdf.hidden = true;
-      frame.src = b.pdf_url + '#page=' + page + '&view=FitH';
+      frame.src = viewUrl + '#page=' + page + '&view=FitH';
       frame.title = (b.title || b.id) + ' — page ' + page;
     } else {
       frame.hidden = true; frame.src = 'about:blank'; noPdf.hidden = false;
@@ -135,8 +146,11 @@
       else { state.expanded.set(b.id, true); renderList(); }
     });
     actions.append(pgBtn);
+    if (b.searchable_pdf_url) {
+      const a = el('a', '', 'Searchable PDF'); a.href = b.searchable_pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
+    }
     if (b.pdf_url) {
-      const a = el('a', '', 'Open original PDF'); a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
+      const a = el('a', '', 'Original PDF'); a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
     }
     const root = el('a', '', 'Root page'); root.href = 'https://www.alahazratnetwork.org/?p=' + encodeURIComponent(b.wp_id); root.target = '_blank'; root.rel = 'noreferrer'; actions.append(root);
     right.append(actions);

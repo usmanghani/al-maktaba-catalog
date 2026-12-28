@@ -61,6 +61,9 @@ body.panel-open { overflow:hidden; }
 .page-panel-head { display:flex; justify-content:space-between; gap:.8rem; align-items:flex-start; padding:.9rem 1rem; border-bottom:1px solid var(--line); background:#fff; }
 .page-panel-head h3 { margin:0; font-size:1.02rem; line-height:1.4; direction:auto; }
 .page-panel-meta { margin:.25rem 0 0; color:var(--muted); font-size:.8rem; }
+.page-panel-links { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.45rem; }
+.page-panel-links a { font-size:.78rem; color:var(--accent); border:1px solid var(--line); background:#fff; border-radius:7px; padding:.2rem .5rem; text-decoration:none; }
+.page-panel-links a:hover { background:#eef5f0; }
 .page-close { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; width:34px; height:34px; font-size:1.35rem; line-height:1; cursor:pointer; flex:none; }
 .page-close:hover { background:#eef5f0; }
 .page-panel-body { flex:1; min-height:0; display:flex; flex-direction:column; background:#e9e5db; }

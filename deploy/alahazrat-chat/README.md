@@ -148,8 +148,21 @@ writes `index.html`, `ocr.css`, `ocr.js` and `ocr-data.json` to:
 
 DreamHost panel setup for either subdomain is the same Manual Setup as chat:
 existing user `wp_n7efp3`, no WordPress install, PHP 8.1, Let's Encrypt HTTPS.
-`apply_ocr_sync.py` refreshes `ocr-data.json` after each incremental OCR sync,
-so the public page stays current without a separate timer.
+- `apply_ocr_sync.py` refreshes `ocr-data.json` after each incremental OCR sync,
+  so the public page stays current without a separate timer.
+
+### Searchable PDF copies (original PDFs untouched)
+
+`deploy/alahazrat-chat/scripts/build_searchable_pdf.py` builds a separate PDF
+copy from the original scan pages plus the stored VLM OCR text. The original
+PDF is only read; the generator verifies its SHA-256 is unchanged and rejects
+books whose OCR pages are incomplete. New PDFs are written under
+`/home/wp_n7efp3/alahazratnetwork.org/searchable-pdfs/<lang>/<book>.pdf` and
+linked from the OCR viewer as **Searchable PDF** while the original remains
+available as **Original PDF**. The page sidebar embeds the searchable copy when
+present so selecting/copying text works while the scan still looks original.
+`apply_ocr_sync.py` builds the searchable PDF automatically after a book's OCR
+is applied, then refreshes the viewer.
 
 ### Path deployment: /chat
 
