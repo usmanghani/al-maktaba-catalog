@@ -83,7 +83,15 @@ curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, $line) use (&$rewrite, &
         return $len;
     }
     if (stripos($line, 'Set-Cookie:') === 0) {
-        $line = preg_replace('~;\s*Path=/(?=;|$)~i', '; Path=/chat', $line);
+        $line = preg_replace_callback('~;\s*Path=([^;\r\n]*)~i', function ($m) {
+            $p = trim($m[1]);
+            if ($p === '' || $p === '/') {
+                $p = '/chat';
+            } elseif (strpos($p, '/chat') !== 0) {
+                $p = '/chat' . $p;
+            }
+            return '; Path=' . $p;
+        }, $line);
         header(trim($line), false);
         return $len;
     }
