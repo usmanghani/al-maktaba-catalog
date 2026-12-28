@@ -65,22 +65,41 @@
         state.selected.set(b.id, i + 1);
         grid.querySelectorAll('.pg.selected').forEach((x) => x.classList.remove('selected'));
         btn.classList.add('selected');
-        renderPageDetail(b, i + 1, chars);
+        openPagePanel(b, i + 1, chars);
       });
       grid.append(btn);
     }
     return grid;
   }
 
-  function renderPageDetail(b, page, chars) {
-    const box = b._detail; if (!box) return;
-    box.innerHTML = '';
-    const status = chars === null || chars === undefined ? 'not processed / no text row' : (chars > 0 ? fmt(chars) + ' characters of text' : 'processed but the page is blank');
-    box.append(el('strong', '', 'Page ' + page + ' — ' + status));
+  function pageStatusText(chars) {
+    return chars === null || chars === undefined ? 'not processed / no text row' : (chars > 0 ? fmt(chars) + ' characters of OCR text' : 'processed — page is blank');
+  }
+
+  function closePagePanel() {
+    const panel = $('#pagePanel'), backdrop = $('#pageBackdrop'), frame = $('#pageFrame');
+    if (!panel || !backdrop) return;
+    panel.hidden = true; backdrop.hidden = true;
+    if (frame) { frame.src = 'about:blank'; frame.hidden = true; }
+    document.body.classList.remove('panel-open');
+  }
+
+  function openPagePanel(b, page, chars) {
+    const panel = $('#pagePanel'), backdrop = $('#pageBackdrop'), frame = $('#pageFrame'), noPdf = $('#pageNoPdf');
+    if (!panel || !backdrop) return;
+    $('#pageTitle').textContent = (b.title || b.id) + ' — page ' + page;
+    $('#pageMeta').textContent = (b.lang ? (langLabel[b.lang] || b.lang) + ' · ' : '') + b.id + ' · ' + pageStatusText(chars);
     if (b.pdf_url) {
-      const a = el('a', '', ' View original PDF'); a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer';
-      box.append(a);
+      frame.hidden = false; noPdf.hidden = true;
+      frame.src = b.pdf_url + '#page=' + page + '&view=FitH';
+      frame.title = (b.title || b.id) + ' — page ' + page;
+    } else {
+      frame.hidden = true; frame.src = 'about:blank'; noPdf.hidden = false;
+      noPdf.textContent = 'No local PDF is available for this book, so the page cannot be displayed here.';
     }
+    panel.hidden = false; backdrop.hidden = false;
+    document.body.classList.add('panel-open');
+    $('#pageClose').focus();
   }
 
   function bookNode(b) {
@@ -127,13 +146,13 @@
       const pages = el('div', 'pages');
       const detail = el('div', 'page-detail', 'Click a page number to see its text status.');
       b._detail = detail;
+      detail.textContent = 'Click a page number to open it in the page viewer.';
       pages.append(pageGrid(b), detail);
       card.append(pages);
       const sel = state.selected.get(b.id);
       if (sel) {
-        const idx = sel - 1; const chars = (b.page_chars || [])[idx];
+        const idx = sel - 1;
         const marked = card.querySelectorAll('.pg')[idx]; if (marked) marked.classList.add('selected');
-        renderPageDetail(b, sel, chars === undefined ? null : chars);
       }
     }
     return card;
@@ -165,6 +184,9 @@
       for (const id of ['q', 'lang', 'status', 'source', 'sort']) {
         const node = document.getElementById(id); node.addEventListener('input', applyFilters); node.addEventListener('change', applyFilters);
       }
+      $('#pageClose').addEventListener('click', closePagePanel);
+      $('#pageBackdrop').addEventListener('click', closePagePanel);
+      document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closePagePanel(); });
       applyFilters();
     } catch (e) {
       document.querySelector('#list').append(el('div', 'empty', 'Could not load OCR data: ' + e.message));
