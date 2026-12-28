@@ -127,9 +127,26 @@ The DreamHost chat env uses the dedicated key from
   chains and syncs each book to DreamHost as soon as its own chain has no
   pending tasks left, then runs `deploy/alahazrat-chat/scripts/apply_ocr_sync.py`,
   which upserts MySQL `library`/`library_pages` (preserving `local_path`) and
-  rebuilds the SQLite search index.  It runs as the AWS service
+  rebuilds the SQLite search index. It runs as the AWS service
   `chat-ocr-sync` so the DreamHost clone gets OCR text incrementally without
   manual steps.
+
+### Public OCR viewer
+
+`deploy/alahazrat-chat/scripts/build_ocr_viewer.py` builds a public page showing
+every book from the WordPress root site and which pages have OCR/text coverage.
+The static viewer assets live in `deploy/alahazrat-chat/viewer/`; the generator
+writes `index.html`, `ocr.css`, `ocr.js` and `ocr-data.json` to:
+
+- `/home/wp_n7efp3/chat.alahazratnetwork.org/ocr/` -> https://chat.alahazratnetwork.org/ocr/
+  once the chat subdomain is added in the DreamHost panel.
+- `/home/wp_n7efp3/ocr.alahazratnetwork.org/` -> https://ocr.alahazratnetwork.org/
+  if a separate `ocr` subdomain is added with that document root.
+
+DreamHost panel setup for either subdomain is the same Manual Setup as chat:
+existing user `wp_n7efp3`, no WordPress install, PHP 8.1, Let's Encrypt HTTPS.
+`apply_ocr_sync.py` refreshes `ocr-data.json` after each incremental OCR sync,
+so the public page stays current without a separate timer.
 
 ### Still to do
 

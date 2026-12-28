@@ -70,6 +70,14 @@ def main() -> int:
     index_db = os.environ.get("MAKTABA_SEARCH_INDEX", "/home/wp_n7efp3/alahazrat-chat-data/search.sqlite")
     lib = MySQLLibrary(settings)
     print("search rebuild:", build_from_library(lib, index_db, progress=False, rebuild=True), flush=True)
+    try:
+        import subprocess
+        gen = Path(__file__).with_name("build_ocr_viewer.py")
+        if gen.is_file():
+            r = subprocess.run([sys.executable, str(gen)], capture_output=True, text=True, timeout=120)
+            print("viewer:", r.stdout.strip()[-400:] or r.stderr.strip()[-400:], flush=True)
+    except Exception as exc:
+        print("viewer refresh failed:", type(exc).__name__, exc, flush=True)
     return 0
 
 

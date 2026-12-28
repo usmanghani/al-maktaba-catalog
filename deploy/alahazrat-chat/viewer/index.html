@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlahazratNetwork — OCR Viewer</title>
+<meta name="description" content="Public viewer of OCR text coverage for books on alahazratnetwork.org">
+<link rel="stylesheet" href="ocr.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">M</div>
+    <div>
+      <h1>AlahazratNetwork OCR Viewer</h1>
+      <p class="sub">Which pages of the books on <a href="https://www.alahazratnetwork.org" target="_blank" rel="noreferrer">alahazratnetwork.org</a> have searchable/OCR text.</p>
+    </div>
+  </div>
+  <div id="updated" class="updated"></div>
+</header>
+
+<main>
+  <section id="stats" class="stats"></section>
+
+  <section class="controls">
+    <label class="search"><span>Search books</span>
+      <input id="q" type="search" placeholder="Title, author, book id…" autocomplete="off">
+    </label>
+    <label><span>Language</span>
+      <select id="lang"><option value="">All</option></select>
+    </label>
+    <label><span>Status</span>
+      <select id="status">
+        <option value="">All</option>
+        <option value="complete">Complete</option>
+        <option value="partial">Partial</option>
+        <option value="none">Not OCR’d</option>
+      </select>
+    </label>
+    <label><span>Text source</span>
+      <select id="source">
+        <option value="">All</option>
+        <option value="vlm_ocr">OCR</option>
+        <option value="pdftotext">PDF text</option>
+        <option value="none">None</option>
+      </select>
+    </label>
+    <label><span>Sort</span>
+      <select id="sort">
+        <option value="coverage">Coverage (high → low)</option>
+        <option value="missing">Most missing pages</option>
+        <option value="title">Title</option>
+        <option value="pages">Page count</option>
+      </select>
+    </label>
+  </section>
+
+  <div class="legend">
+    <span><i class="sw text"></i> text present</span>
+    <span><i class="sw blank"></i> page processed, blank</span>
+    <span><i class="sw missing"></i> not OCR’d</span>
+  </div>
+
+  <section id="list" class="list"></section>
+  <nav id="pager" class="pager"></nav>
+</main>
+
+<footer>
+  <p>Public OCR-status viewer. Original PDFs remain on alahazratnetwork.org. OCR text is stored in the chat library database.</p>
+</footer>
+
+<script src="ocr.js"></script>
+</body>
+</html>
