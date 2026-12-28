@@ -39,10 +39,36 @@ def pending_by_book() -> dict[str, list[dict]]:
     for bid in TARGET_IDS:
         rows = q.execute(
             "SELECT id, book_id, status FROM tasks WHERE task_type='ocr' AND book_id LIKE ? "
-            "AND status IN ('queued','leased')", (f"%{bid}%",)).fetchall()
+            "AND status IN ('queued','leased','failed')", (f"%{bid}%",)).fetchall()
         out[bid] = [dict(r) for r in rows]
     q.close()
     return out
+
+
+def requeue_failed(requeued: set[int]) -> int:
+    """Requeue a failed hadith chunk once per watcher run (e.g. transient DB lock)."""
+    q = sqlite3.connect(QUEUE, timeout=30)
+    q.row_factory = sqlite3.Row
+    n = 0
+    now = time.time()
+    for bid in TARGET_IDS:
+        for r in q.execute(
+                "SELECT id FROM tasks WHERE task_type='ocr' AND book_id LIKE ? "
+                "AND status='failed'", (f"%{bid}%",)).fetchall():
+            tid = int(r["id"])
+            if tid in requeued:
+                continue
+            q.execute(
+                "UPDATE tasks SET status='queued', attempts=0, worker_id=NULL, lease_until=NULL, "
+                "available_at=?, finished_at=NULL, error=NULL, result=NULL WHERE id=? AND status='failed'",
+                (now, tid))
+            requeued.add(tid)
+            n += 1
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  f"requeued failed OCR task {tid} ({bid})", flush=True)
+    q.commit()
+    q.close()
+    return n
 
 
 def signature(bid: str) -> tuple | None:
@@ -107,14 +133,18 @@ def sync(book_ids: list[str]) -> None:
 def main() -> int:
     interval = int(os.environ.get("CHAT_OCR_SYNC_INTERVAL", "120"))
     synced: dict[str, tuple] = {}
+    requeued: set[int] = set()
     while True:
         try:
+            requeue_failed(requeued)
             pending = pending_by_book()
             ready: list[str] = []
             sigs: dict[str, tuple | None] = {}
             for bid in TARGET_IDS:
                 sigs[bid] = signature(bid)
-                if not pending[bid] and sigs[bid] is not None and sigs[bid] != synced.get(bid):
+                sig = sigs[bid]
+                complete = bool(sig and sig[1] > 0 and sig[3] >= sig[1])
+                if not pending[bid] and complete and sig != synced.get(bid):
                     ready.append(bid)
             if ready:
                 print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -124,10 +154,13 @@ def main() -> int:
                     if sigs[bid] is not None:
                         synced[bid] = sigs[bid]
             pending_count = sum(1 for rows in pending.values() if rows)
+            incomplete = sum(1 for bid, sig in sigs.items()
+                             if not pending[bid] and not (sig and sig[1] > 0 and sig[3] >= sig[1]))
             print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                  f"books pending: {pending_count}/{len(TARGET_IDS)}, synced: {len(synced)}/{len(TARGET_IDS)}",
+                  f"books pending: {pending_count}/{len(TARGET_IDS)}, synced: {len(synced)}/{len(TARGET_IDS)}"
+                  + (f", incomplete: {incomplete}" if incomplete else ""),
                   flush=True)
-            if pending_count == 0 and len(synced) == len(TARGET_IDS):
+            if pending_count == 0 and incomplete == 0 and len(synced) == len(TARGET_IDS):
                 print("all hadith books synced", flush=True)
                 return 0
         except Exception as exc:

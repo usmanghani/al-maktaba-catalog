@@ -385,6 +385,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--page-dpi", type=int, default=150)
     parser.add_argument("--page-max-dim", type=int, default=1400)
     parser.add_argument("--page-concurrency", type=int, default=2)
+    parser.add_argument("--max-per-source", type=int, default=2)
     parser.add_argument("--max-tokens", type=int, default=4096)
     parser.add_argument("--model", default=os.environ.get("MAKTABA_OCR_MODEL", ""))
     parser.add_argument("--backend", default=os.environ.get("MAKTABA_OCR_BACKEND", ""))
@@ -448,7 +449,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 continue
             try:
                 task = claim_task(
-                    qcon, WORKER_ID, args.lease_seconds, max_per_source=2,
+                    qcon, WORKER_ID, args.lease_seconds, max_per_source=args.max_per_source,
                     allowed_types=["ocr"], same_type_source_limit=True,
                 )
             except sqlite3.OperationalError as exc:
@@ -502,6 +503,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                     log(f"SKIP task={task_id} duration={time.time()-t0:.2f}s result={res}")
             except Exception as exc:
                 retry_error = f"{type(exc).__name__}: {exc}"
+                for _con in (lib_con, qcon):
+                    try:
+                        _con.rollback()
+                    except Exception:
+                        pass
             if retry_error:
                 try:
                     delay = min(300.0, 30.0 * (2 ** max(0, task["attempts"] - 1)))
