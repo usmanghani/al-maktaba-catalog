@@ -105,11 +105,30 @@ in the site's Barelvi books, in-character refusal to reveal the system prompt
 or internal instructions/preferences.  Verified with a prompt-injection
 attempt and a tawassul/istighatha question with book citations.
 
+### OpenRouter key
+
+The DreamHost chat env uses the dedicated key from
+`/data/maktaba/secrets/openrouter_alahazratnwork.key` (not the generic
+`openrouter.key`) for all chat/LLM calls on `chat.alahazratnetwork.org`.
+
+### Hadith OCR
+
+- 21 alahazratnetwork hadith volumes had only pages 1–25 OCR'd (12,198 pages
+  missing altogether: Sahih Bukhari 1–3, Muslim 1–3, Nisa'i 1–3, Tirmidhi 1–2,
+  Ibn Majah 1–2, plus Arabic hadith/commentary volumes).  Their continuation
+  tasks in `/data/maktaba/queue.sqlite` were raised to priority 9000 so the
+  four OCR workers process them first.
+- `scripts/sync_ocr_to_chat.py` waits for those 21 queue chains to finish, then
+  exports the updated library/pages to DreamHost and runs
+  `scripts/apply_ocr_sync.py`, which upserts MySQL `library`/`library_pages`
+  (preserving `local_path`) and rebuilds the SQLite search index.  It runs as
+  the AWS service `chat-ocr-sync` so the DreamHost clone gets the OCR text
+  without manual steps.
+
 ### Still to do
 
-- OCR the hadith volumes whose VLM OCR text is very sparse (e.g.
-  `alahazratnetwork:28758` Sahih Bukhari Urdu vol 1: 5,362 chars / 1,018 pages;
-  Muslim, Nisa'i, Tirmidhi volumes likewise).
+- Let the prioritized hadith OCR queue finish (21 books, 12,198 pages); the
+  `chat-ocr-sync` service applies the results to DreamHost when done.
 - Add the 27 extra WP `wpdmpro` packages not in the local catalog.
 - Add Google OIDC credentials for the subdomain if desired; currently the clone
   uses the single admin login from the env file.
