@@ -2,11 +2,11 @@
 (function () {
   'use strict';
 
-  const { api, copyText } = window.MaktabaUI;
+  const { api, copyText, shareBar } = window.MaktabaUI;
   const slug = document.body.dataset.slug;
   const status = document.getElementById('shareStatus');
   const save = document.getElementById('saveCopy');
-  const link = window.location.origin + '/share/' + slug;
+  const link = window.location.origin + window.location.pathname.replace(/\/$/, '');
 
   document.getElementById('shareLink').addEventListener('click', async function () {
     if (navigator.share) {
@@ -37,6 +37,23 @@
   }
 
   save.addEventListener('click', saveCopy);
+  const shareHost = document.getElementById('socialShare');
+  if (shareHost && shareBar) {
+    const heading = document.querySelector('.share-head h1');
+    const summary = document.querySelector('.share-summary');
+    shareHost.appendChild(shareBar({
+      url: link,
+      title: heading ? heading.textContent : document.title,
+      text: summary ? summary.textContent.slice(0, 180) : '',
+      onStatus: function (message) {
+        status.textContent = message;
+        clearTimeout(status.timer);
+        status.timer = setTimeout(function () {
+          if (status.textContent === message) status.textContent = '';
+        }, 4500);
+      }
+    }));
+  }
   // Returning from sign-in: say so rather than saving without a click.
   if (new URLSearchParams(window.location.search).get('save')) {
     status.textContent = 'You’re signed in. Choose “Save a copy” to add this to your collections.';

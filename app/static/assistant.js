@@ -2,7 +2,7 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const { make, setLang, copyText, renderMarkdown } = window.MaktabaUI;
+  const { make, setLang, copyText, renderMarkdown, shareBar } = window.MaktabaUI;
 
   const DEFAULT_PROMPTS = [
     'Build me a collection on purification of the heart',
@@ -1008,6 +1008,22 @@
       }));
     }
     actions.appendChild(button('Stop sharing', 'ghost danger', function (node) { setSharing(false, node); }));
+    const shareStatus = box.appendChild(make('span', 'inline-status share-box-status'));
+    shareStatus.setAttribute('role', 'status');
+    const social = box.appendChild(make('div', 'share-social-block'));
+    social.appendChild(make('p', 'share-social-label', 'Share on'));
+    social.appendChild(shareBar({
+      url: url,
+      title: session.title || 'Al-Maktaba collection',
+      text: session.summary || '',
+      onStatus: function (message) {
+        shareStatus.textContent = message;
+        clearTimeout(shareStatus.timer);
+        shareStatus.timer = setTimeout(function () {
+          if (shareStatus.textContent === message) shareStatus.textContent = '';
+        }, 4500);
+      }
+    }));
     box.appendChild(make('p', 'share-hint', 'New items show up on the shared page right away. Stopping retires this link for good.'));
   }
 

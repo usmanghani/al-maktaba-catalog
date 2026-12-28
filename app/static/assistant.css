@@ -763,6 +763,23 @@ details .thought { max-height: 16em; }
 .share-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); font-size: .82rem; }
 .share-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .share-hint { color: var(--muted); }
+.social-share { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.share-chip { display: inline-flex; align-items: center; padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg); font: 500 .76rem/1.25 var(--font-ui); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.share-chip:hover, .share-chip:focus-visible { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.share-chip.share-facebook { --chip: #1877f2; }
+.share-chip.share-x { --chip: #111; }
+.share-chip.share-whatsapp { --chip: #25d366; }
+.share-chip.share-telegram { --chip: #229ed9; }
+.share-chip.share-linkedin { --chip: #0a66c2; }
+.share-chip.share-reddit { --chip: #ff4500; }
+.share-chip.share-gmail, .share-chip.share-email { --chip: #c5221f; }
+.share-chip.share-instagram { --chip: #c13584; }
+.share-chip.share-youtube { --chip: #ff0000; }
+.share-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--chip, var(--accent)); margin-right: 6px; }
+.share-social-host { margin-top: 12px; }
+.share-social-block { width: 100%; margin-top: 4px; }
+.share-social-label { font-size: .78rem; color: var(--muted); margin: 0 0 2px !important; }
+.share-box-status { min-height: 1em; color: var(--muted); font-size: .78rem; }
 .btn.danger { color: var(--danger); }
 .share-confirm { align-self: flex-start; margin-top: 10px; }
 

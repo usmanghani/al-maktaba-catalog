@@ -148,10 +148,11 @@ def render(session: Dict[str, Any], base_url: str) -> str:
 {f'<p class="share-summary" {_script(summary)}>{_e(summary)}</p>' if summary else ''}
 <div class="share-actions">
 <button class="btn primary" type="button" id="saveCopy">Save a copy</button>
-<button class="btn ghost" type="button" id="shareLink">Share link</button>
-<span id="shareStatus" class="inline-status" role="status"></span>
-</div>
-</div>
+ <button class="btn ghost" type="button" id="shareLink">Share link</button>
+ <span id="shareStatus" class="inline-status" role="status"></span>
+ </div>
+ <div id="socialShare" class="social-share-host"></div>
+ </div>
 {files if artifacts and not items else ''}
 <section><h2>In this collection</h2><ol class="share-items">{listing}</ol></section>
 {files if items else ''}

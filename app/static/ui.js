@@ -229,5 +229,71 @@ window.MaktabaUI = (function () {
     return page;
   }
 
-  return { make: make, setLang: setLang, dirFor: dirFor, api: api, copyText: copyText, renderMarkdown: renderMarkdown, renderBlocks: renderBlocks };
+  /* ---------- Social sharing ---------- */
+
+  function shareBar(options) {
+    const opts = options || {};
+    const url = opts.url || window.location.href;
+    const title = opts.title || document.title;
+    const text = opts.text || '';
+    const onStatus = typeof opts.onStatus === 'function' ? opts.onStatus : function () {};
+    const enc = encodeURIComponent;
+    const body = (text ? title + '\n' + text + '\n' : title + '\n') + url;
+    const bar = make('div', 'social-share');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Share');
+    const targets = [
+      ['facebook', 'Facebook', 'https://www.facebook.com/sharer/sharer.php?u=' + enc(url)],
+      ['x', 'X', 'https://twitter.com/intent/tweet?text=' + enc(title) + '&url=' + enc(url)],
+      ['whatsapp', 'WhatsApp', 'https://wa.me/?text=' + enc(body)],
+      ['telegram', 'Telegram', 'https://t.me/share/url?url=' + enc(url) + '&text=' + enc(title)],
+      ['linkedin', 'LinkedIn', 'https://www.linkedin.com/sharing/share-offsite/?url=' + enc(url)],
+      ['reddit', 'Reddit', 'https://www.reddit.com/submit?url=' + enc(url) + '&title=' + enc(title)],
+      ['gmail', 'Gmail', 'https://mail.google.com/mail/?view=cm&fs=1&su=' + enc(title) + '&body=' + enc(body)],
+      ['email', 'Email', 'mailto:?subject=' + enc(title) + '&body=' + enc(body)]
+    ];
+    targets.forEach(function (item) {
+      const a = make('a', 'share-chip share-' + item[0], item[1]);
+      a.href = item[2];
+      if (item[0] !== 'email') {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      }
+      a.dataset.share = item[0];
+      if (item[0] === 'gmail') a.title = 'Share via Gmail (Google)';
+      bar.appendChild(a);
+    });
+    function copyAndOpen(id, label, site, message) {
+      const button = make('button', 'share-chip share-' + id, label);
+      button.type = 'button';
+      button.title = 'Copy the link, then paste it in ' + label;
+      button.addEventListener('click', async function () {
+        const ok = await copyText(url);
+        onStatus(ok ? message : 'Could not copy the link');
+        if (ok) {
+          window.open(site, '_blank', 'noopener,noreferrer');
+        }
+      });
+      bar.appendChild(button);
+    }
+    copyAndOpen('instagram', 'Instagram', 'https://www.instagram.com/', 'Link copied — paste it in Instagram');
+    copyAndOpen('youtube', 'YouTube', 'https://www.youtube.com/', 'Link copied — use it in YouTube');
+    if (navigator.share) {
+      const more = make('button', 'share-chip share-native', 'More / Apps');
+      more.type = 'button';
+      more.title = 'Share using another app';
+      more.addEventListener('click', async function () {
+        try {
+          await navigator.share({ title: title, text: text || title, url: url });
+          onStatus('Shared');
+        } catch (err) {
+          if (err && err.name !== 'AbortError') onStatus('Could not open the share sheet');
+        }
+      });
+      bar.appendChild(more);
+    }
+    return bar;
+  }
+
+  return { make: make, setLang: setLang, dirFor: dirFor, api: api, copyText: copyText, renderMarkdown: renderMarkdown, renderBlocks: renderBlocks, shareBar: shareBar };
 })();
