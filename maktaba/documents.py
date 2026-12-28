@@ -263,9 +263,8 @@ class Documents:
             ).fetchone() is not None
 
     def _archive_xml_url(self, lang: str, book_id: str) -> Optional[str]:
-        with self.library._connect() as con:
-            row = con.execute("SELECT source_pdf FROM library WHERE lang=? AND book_id=?", (lang, book_id)).fetchone()
-        match = ARCHIVE_PDF.match(str(row["source_pdf"] or "") if row else "")
+        book = self.library.get_book(lang, book_id)
+        match = ARCHIVE_PDF.match(str((book or {}).get("source_pdf") or ""))
         return f"https://archive.org/download/{match.group(1)}/{match.group(2)}_djvu.xml" if match else None
 
     # ---- search ----------------------------------------------------------
@@ -311,11 +310,8 @@ class Documents:
         lang, book_id = book["lang"], book["book_id"]
         doc = None if book.get("content_source") in ("vlm_ocr", "ocr") else self._doc(book)
         if doc is None:
-            with self.library._connect() as con:
-                rows = con.execute(
-                    "SELECT page_no, text FROM library_pages WHERE lang=? AND book_id=? ORDER BY page_no", (lang, book_id)
-                ).fetchall()
-            return iter([(r[0], re.sub(r"\s+", " ", r[1] or "")) for r in rows])
+            rows = self.library.iter_pages(lang, book_id)
+            return iter([(n, re.sub(r"\s+", " ", text or "")) for n, text in rows])
         if not doc["plain_ready"]:
             pdf = page_render.ensure_pdf(book)
             texts = _pdf_plain(pdf) if pdf else []

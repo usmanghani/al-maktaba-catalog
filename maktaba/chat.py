@@ -8,7 +8,6 @@ text downloads, daily audiobook excerpts, and stats.
 from __future__ import annotations
 
 import re
-import sqlite3
 import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -77,21 +76,8 @@ def _library_search(library: Any, lang: str, q: str, limit: int = 5) -> List[Dic
     tokens = [t for t in re.findall(r"[\w\u0600-\u06FF\u0900-\u097F]+", q.lower()) if t not in STOPWORDS][:6]
     if not tokens:
         return []
-    where = " AND ".join("(lower(title) LIKE ? OR lower(coalesce(author,'')) LIKE ?)" for _ in tokens)
-    params: List[Any] = []
-    for token in tokens:
-        like = f"%{token}%"
-        params.extend([like, like])
-    sql = (
-        f"SELECT lang, book_id, title, author, fann, source, page_count, content_source, s3_prefix, original_key "
-        f"FROM library WHERE lang = ? AND {where} ORDER BY ingested_at DESC LIMIT ?"
-    )
     try:
-        con = sqlite3.connect(f"file:{library.db_path}?mode=ro", uri=True, timeout=5)
-        con.row_factory = sqlite3.Row
-        rows = [dict(r) for r in con.execute(sql, [lang] + params + [limit])]
-        con.close()
-        return rows
+        return library.search_meta(lang, tokens, limit)
     except Exception:
         return []
 
@@ -100,14 +86,7 @@ def _library_all(library: Any, lang: str, limit: int = 500) -> List[Dict[str, An
     if not getattr(library, "available", False):
         return []
     try:
-        con = sqlite3.connect(f"file:{library.db_path}?mode=ro", uri=True, timeout=5)
-        con.row_factory = sqlite3.Row
-        rows = [dict(r) for r in con.execute(
-            "SELECT lang, book_id, title, author, fann, source, page_count, content_source "
-            "FROM library WHERE lang = ? ORDER BY ingested_at DESC LIMIT ?", (lang, limit)
-        )]
-        con.close()
-        return rows
+        return library.all_meta(lang, limit)
     except Exception:
         return []
 

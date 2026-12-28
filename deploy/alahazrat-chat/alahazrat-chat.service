@@ -1,0 +1,20 @@
+[Unit]
+Description=AlahazratNetwork chat (MySQL catalog/library, local PDFs, SQLite search)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/wp_n7efp3/alahazrat-chat
+EnvironmentFile=%h/.config/alahazrat-chat/env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/home/wp_n7efp3/chat-libs:/home/wp_n7efp3/alahazrat-chat:/home/wp_n7efp3/alahazrat-chat/app
+ExecStart=/usr/bin/python3 /home/wp_n7efp3/alahazrat-chat/app/server.py --host 127.0.0.1 --port 8095
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

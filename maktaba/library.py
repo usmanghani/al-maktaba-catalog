@@ -46,6 +46,7 @@ META_FIELDS = (
     "content_source",
     "source",
     "source_page",
+    "source_pdf",
 )
 
 
@@ -114,6 +115,38 @@ class Library:
                 (lang, book_id),
             ).fetchone()
         return dict(row) if row else None
+
+    def iter_pages(self, lang: str, book_id: str) -> List[tuple]:
+        """Non-empty page rows as (page_no, text), backend-neutral."""
+        if not self.available:
+            return []
+        with self._connect() as con:
+            return [(int(row["page_no"]), row["text"] or "") for row in con.execute(
+                "SELECT page_no, text FROM library_pages WHERE lang = ? AND book_id = ? ORDER BY page_no",
+                (lang, book_id))]
+
+    def search_meta(self, lang: str, tokens: List[str], limit: int = 5) -> List[Dict[str, Any]]:
+        """Fallback title/author search used when the full-text index has no hits."""
+        if not self.available or not tokens:
+            return []
+        where = " AND ".join("(lower(title) LIKE ? OR lower(coalesce(author,'')) LIKE ?)" for _ in tokens)
+        params: List[Any] = [lang]
+        for token in tokens:
+            like = f"%{token.lower()}%"
+            params.extend([like, like])
+        sql = f"SELECT {', '.join(META_FIELDS)} FROM library WHERE lang = ? AND {where} " \
+              "ORDER BY ingested_at DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 100)))
+        with self._connect() as con:
+            return [dict(row) for row in con.execute(sql, params)]
+
+    def all_meta(self, lang: str, limit: int = 500) -> List[Dict[str, Any]]:
+        if not self.available:
+            return []
+        with self._connect() as con:
+            return [dict(row) for row in con.execute(
+                f"SELECT {', '.join(META_FIELDS)} FROM library WHERE lang = ? ORDER BY ingested_at DESC LIMIT ?",
+                (lang, max(1, min(int(limit), 5000))))]
 
     def get_page(self, lang: str, book_id: str, page: int = 1) -> Optional[Dict[str, Any]]:
         book = self.get_book(lang, book_id)

@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 AGENTFS_ROOT = Path(os.environ.get("MAKTABA_AGENTFS_ROOT", "/data/agentfs"))
+# On the DreamHost/WordPress clone, originals are served from the site's own uploads.
+BOOKS_ROOT = Path(os.environ.get("MAKTABA_BOOKS_ROOT", "/home/wp_n7efp3/alahazratnetwork.org"))
 PDF_CACHE = Path(os.environ.get("MAKTABA_PDF_CACHE", "/data/maktaba/pdf-cache"))
 IMAGE_CACHE = Path(os.environ.get("MAKTABA_PAGE_IMAGE_CACHE", "/data/maktaba/page-image-cache"))
 MAX_PDF_MB = int(os.environ.get("MAKTABA_RENDER_MAX_PDF_MB", "300"))
@@ -97,8 +99,29 @@ def _original_key(book: dict[str, Any]) -> str:
 _DOWNLOADS = threading.BoundedSemaphore(4)
 
 
+def _local_path(book: dict[str, Any]) -> Optional[Path]:
+    """A PDF already on this machine (WordPress uploads / data directory)."""
+    raw = str(book.get("local_path") or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw)
+    if not candidate.is_absolute():
+        candidate = BOOKS_ROOT / raw.lstrip("/")
+    try:
+        candidate = candidate.resolve()
+        root = BOOKS_ROOT.resolve()
+    except OSError:
+        return None
+    if root != candidate and root not in candidate.parents:
+        return None
+    return candidate if _ready(candidate) else None
+
+
 def ensure_pdf(book: dict[str, Any]) -> Optional[Path]:
     """Local path of the archived PDF, downloading it once per book."""
+    local = _local_path(book)
+    if local is not None:
+        return _touch(local)
     key = _original_key(book)
     if not key or not bucket():
         return None
@@ -184,6 +207,8 @@ def ensure_thumbnail(lang: str, book_id: str, page: int, book: dict[str, Any]) -
 
 
 def _publish(local: Path, image_key: str) -> None:
+    if not bucket():
+        return
     code, err = _run(["aws", "s3", "cp", str(local), f"s3://{bucket()}/{image_key}",
                       "--content-type", "image/jpeg", "--only-show-errors"], timeout=60)
     if code != 0:

@@ -717,18 +717,6 @@ class CatalogHandler(BaseHTTPRequestHandler):
                     return
                 source_page = lib_book.get("source_page") or ""
                 source_pdf = lib_book.get("source_pdf") or ""
-                if not source_pdf:
-                    # Library.get_book() omits source_pdf from its metadata projection.
-                    try:
-                        with self.library._connect() as con:  # type: ignore[attr-defined]
-                            row = con.execute(
-                                "SELECT source_pdf FROM library WHERE lang = ? AND book_id = ?",
-                                (lang, book_id),
-                            ).fetchone()
-                        if row is not None:
-                            source_pdf = row["source_pdf"] or ""
-                    except (AttributeError, OSError, sqlite3.Error):
-                        source_pdf = source_pdf or ""
                 self._json(
                     {
                         "lang": lib_book.get("lang") or lang,
@@ -1605,14 +1593,23 @@ def create_server(
     users_db: Optional[str] = None,
     artifacts_root: Optional[str] = None,
 ) -> ThreadingHTTPServer:
-    catalog = Catalog(db_path)
     lib_path = library_db if library_db is not None else os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite")
-    search = search_client if search_client is not None else LibrarySearch(lib_path)
+    if (os.environ.get("MAKTABA_BACKEND") or "sqlite").strip().lower() == "mysql":
+        from maktaba.mysql_store import MySQLCatalog, MySQLLibrary, settings_from_env
+        settings = settings_from_env()
+        catalog = MySQLCatalog(settings)
+        library_obj: Any = MySQLLibrary(settings)
+        index_db = os.environ.get("MAKTABA_SEARCH_INDEX") or str(Path(lib_path).with_name("search.sqlite"))
+        search = search_client if search_client is not None else LibrarySearch(index_db=index_db, library=library_obj)
+    else:
+        catalog = Catalog(db_path)
+        library_obj = Library(lib_path)
+        search = search_client if search_client is not None else LibrarySearch(lib_path)
     audio_path = audio_dir if audio_dir is not None else os.environ.get("MAKTABA_AUDIO_DIR", DEFAULT_AUDIO_DIR)
     server = ThreadingHTTPServer((host, port), CatalogHandler)
     server.daemon_threads = True
     server.catalog = catalog  # type: ignore[attr-defined]
-    server.library = Library(lib_path)  # type: ignore[attr-defined]
+    server.library = library_obj  # type: ignore[attr-defined]
     server.search = search  # type: ignore[attr-defined]
     server.audio_dir = str(audio_path)  # type: ignore[attr-defined]
     server.quiet = quiet  # type: ignore[attr-defined]

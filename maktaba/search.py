@@ -54,14 +54,22 @@ def query_terms(query: str) -> List[str]:
 
 
 class LibrarySearch:
-    def __init__(self, library_db: str = DEFAULT_LIBRARY_DB):
-        self.library_db = str(library_db)
-        self.index_db = index_path(self.library_db)
+    def __init__(self, library_db: Optional[str] = None, *, index_db: Optional[str] = None, library: Any = None):
+        # SQLite deployments pass library_db (search.sqlite sits beside it).
+        # The MySQL/WordPress deployment passes index_db and a MySQLLibrary.
+        if index_db is not None:
+            self.index_db = Path(index_db)
+            self.library_db = str(library_db) if library_db else None
+        else:
+            self.library_db = str(library_db or DEFAULT_LIBRARY_DB)
+            self.index_db = index_path(self.library_db)
+        self.library = library
 
     def _connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(f"{self.index_db.resolve().as_uri()}?mode=ro", uri=True, timeout=15)
         con.row_factory = sqlite3.Row
-        con.execute("ATTACH DATABASE ? AS lib", (f"{Path(self.library_db).resolve().as_uri()}?mode=ro",))
+        if self.library_db:
+            con.execute("ATTACH DATABASE ? AS lib", (f"{Path(self.library_db).resolve().as_uri()}?mode=ro",))
         deadline = time.monotonic() + QUERY_SECONDS
         con.set_progress_handler(lambda: time.monotonic() > deadline, 100_000)
         return con
@@ -101,8 +109,9 @@ class LibrarySearch:
                 best[book] = page
         return list(best.items())[:limit]
 
-    @staticmethod
-    def _result(con: sqlite3.Connection, book: int, page: int, terms: List[str]) -> Optional[Dict[str, Any]]:
+    def _result(self, con: sqlite3.Connection, book: int, page: int, terms: List[str]) -> Optional[Dict[str, Any]]:
+        if self.library is not None:
+            return self._mysql_result(con, book, page, terms)
         row = con.execute(
             "SELECT l.lang, l.book_id, l.title, l.author, l.fann, l.maslak, l.century, l.source, b.page_aligned "
             "FROM books b JOIN lib.library l ON l.lang=b.lang AND l.book_id=b.book_id WHERE b.id=?", (book,)).fetchone()
@@ -119,6 +128,32 @@ class LibrarySearch:
                 text = con.execute("SELECT body FROM pages WHERE rowid=?", (book * ROWS_PER_BOOK + page,)).fetchone()[0]
         else:
             text = f"{row['title']} {row['author']}"
+        result["snippet"] = snippet(text, terms, whole_words=True)
+        return result
+
+    def _mysql_result(self, con: sqlite3.Connection, book: int, page: int, terms: List[str]) -> Optional[Dict[str, Any]]:
+        b = con.execute("SELECT lang, book_id, page_aligned FROM books WHERE id=?", (book,)).fetchone()
+        if b is None:
+            return None
+        data = self.library.get_book(b["lang"], b["book_id"])
+        if data is None:  # Removed from MySQL since it was indexed.
+            return None
+        page_aligned = bool(b["page_aligned"])
+        result: Dict[str, Any] = {
+            "lang": data["lang"], "book_id": data["book_id"], "title": data["title"],
+            "author": data.get("author") or "", "fann": data.get("fann") or "",
+            "maslak": data.get("maslak") or "", "century": data.get("century"),
+            "source": data.get("source") or "",
+            "page": page if page and page_aligned else None,
+        }
+        if page:
+            stored = self.library.get_page(b["lang"], b["book_id"], page)
+            text = (stored or {}).get("text") or ""
+            if terms[0] not in fold(text):
+                row = con.execute("SELECT body FROM pages WHERE rowid=?", (book * ROWS_PER_BOOK + page,)).fetchone()
+                text = row["body"] if row else ""
+        else:
+            text = f"{data['title']} {data.get('author') or ''}"
         result["snippet"] = snippet(text, terms, whole_words=True)
         return result
 
@@ -193,6 +228,50 @@ def backfill(library_db: str, progress: bool = True) -> int:
     return len(todo)
 
 
+def build_from_library(library: Any, index_db: str, progress: bool = True, rebuild: bool = True) -> Dict[str, int]:
+    """Build ``search.sqlite`` from any object implementing iter_books/iter_pages.
+
+    Used by the MySQL deployment on DreamHost.  Rows use the same layout as
+    ``index_book`` so :class:`LibrarySearch` works unchanged.
+    """
+    index = open_index(Path(index_db))
+    try:
+        if rebuild:
+            index.execute("DELETE FROM pages")
+            index.execute("DELETE FROM books")
+        books = library.iter_books()
+        pages_written = 0
+        started = time.time()
+        for done, book in enumerate(books, 1):
+            lang, book_id = book["lang"], book["book_id"]
+            stamp = f"{book.get('ingested_at') or ''}|{int(book.get('page_count') or 0)}|{int(book.get('text_chars') or 0)}|{int(book.get('page_aligned') or 0)}"
+            index.execute("BEGIN IMMEDIATE")
+            try:
+                cur = index.execute(
+                    "INSERT INTO books (lang, book_id, stamp, page_aligned) VALUES (?,?,?,?) "
+                    "ON CONFLICT (lang, book_id) DO UPDATE SET stamp=excluded.stamp, page_aligned=excluded.page_aligned",
+                    (lang, book_id, stamp, int(book.get("page_aligned") or 0)))
+                found = index.execute("SELECT id FROM books WHERE lang=? AND book_id=?", (lang, book_id)).fetchone()
+                book_no = found[0]
+                base = book_no * ROWS_PER_BOOK
+                rows = [(base, lang, fold(f"{book.get('title') or ''} {book.get('author') or ''}"))]
+                for page_no, text in library.iter_pages(lang, book_id):
+                    if text and text.strip():
+                        rows.append((base + int(page_no), lang, fold(text)))
+                index.executemany("INSERT INTO pages (rowid, lang, body) VALUES (?,?,?)", rows)
+                pages_written += len(rows)
+                index.execute("COMMIT")
+            except BaseException:
+                index.execute("ROLLBACK")
+                raise
+            if progress and (done % 25 == 0 or done == len(books)):
+                print(f"[search] {done}/{len(books)} books, {pages_written} rows, {time.time() - started:.0f}s",
+                      file=sys.stderr, flush=True)
+        return {"books": len(books), "rows": pages_written}
+    finally:
+        index.close()
+
+
 def status(library_db: str) -> Dict[str, int]:
     with closing(sqlite3.connect(f"{Path(library_db).resolve().as_uri()}?mode=ro", uri=True, timeout=15)) as con:
         con.execute("ATTACH DATABASE ? AS idx", (f"{index_path(library_db).resolve().as_uri()}?mode=ro",))
@@ -205,6 +284,7 @@ def status(library_db: str) -> Dict[str, int]:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Library-wide full-text search")
     parser.add_argument("--library-db", default=DEFAULT_LIBRARY_DB)
+    parser.add_argument("--index-db", help="explicit search.sqlite (used instead of the file beside --library-db)")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="how many books are indexed and current")
     sub.add_parser("backfill", help="index every new or changed book")
@@ -224,7 +304,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         with closing(sqlite3.connect(args.library_db, timeout=60)) as library:
             out = {"rows_changed": index_book(library, args.lang, args.book_id)}
     else:
-        out = LibrarySearch(args.library_db).search_books(args.q, lang=args.lang, limit=args.limit)
+        if args.index_db:
+            out = LibrarySearch(index_db=args.index_db).search_books(args.q, lang=args.lang, limit=args.limit)
+        else:
+            out = LibrarySearch(args.library_db).search_books(args.q, lang=args.lang, limit=args.limit)
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0
 

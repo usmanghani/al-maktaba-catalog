@@ -1,0 +1,131 @@
+# AlahazratNetwork host: source database and chat clone
+
+This note records what the DreamHost WordPress host contains and how
+`chat.alahazratnetwork.org` was built on it.  It complements
+`docs/ASSISTANT.md` and `docs/INTEGRATIONS.md`.
+
+## Source host inventory
+
+| Item | Value |
+|---|---|
+| Hostname / IP | `dp-69043026b6.dreamhostps.com` / `69.163.225.20` |
+| SSH user / home | `wp_n7efp3` / `/home/wp_n7efp3` |
+| OS / resources | Ubuntu, 12 vCPU (AMD EPYC 7702P), 16 GiB RAM, 80 GB `/home` (32 GB free) |
+| Web stack | nginx, PHP-FPM 8.1, WordPress 7.2, Astra 4.14.5, WP-CLI |
+| MySQL | managed server `mysql3e0.alahazratnetwork.org` = `75.119.208.246`, MySQL 8.4.13 |
+| WordPress database | `alahazratnetwork_org_1` (prefix `raza_`, 208 tables, ~1.8 GB) |
+
+### WordPress content (`raza_*`)
+
+- `raza_posts`: 5,420 rows; `post` 695, **`wpdmpro` 604** (Download Manager
+  packages), `3d-flip-book` 594, `encyclopedia` 343, `attachment` 2,250,
+  `surah` 114, `page` 21, plus revisions and plugin posts.
+- Plugins: the custom AHN2 suite (`ahn2-foundation`, `ahn2-research-library`,
+  `ahn2-fatawa`, `ahn2-hadith`, `ahn2-quran`, `ahn2-tafseer`,
+  `ahn2-evidence`, `ahn2-topic-index`, `ahn2-dalail`, `ahn2-sharha-library`,
+  `ahn2-library-preview`, relations plugins), legacy `lajawab-book-reader`,
+  Download Manager, Relevanssi, Wordfence, Yoast, etc.
+
+### Structured AHN2 tables (actual row counts)
+
+| Group | Tables / counts |
+|---|---|
+| Foundation | 24 works/editions, 213,850 passages + versions, 33 sources |
+| Quran | 6,236 ayahs, 24,944 translations, 6,348 tafsir rows, 8 datasets |
+| Hadith | 22 collections, 187,923 entries, 181,629 refs, 6,294 translations, 6,218 sharha |
+| Fatawa Razaviah | 1 run, 19,709 paragraphs, 40,435 TOC rows |
+| Tafseer | 5 editions, 14,675 notes |
+| Sharha v1 | 172,535 paragraphs, 51,659 links |
+| Legacy Lajawab | `lbr_fatawa_paragraphs` 19,709, `lbr_fatawa_toc` 40,435 |
+| Search/plugins | Relevanssi index 965,602 rows / 354 MB |
+
+### Book files on disk
+
+- `~/ahn-library/catalog.sqlite` (102 MB) inventories **170,480 assets**;
+  PDFs: **1,617 files / 24.42 GB** under `data/` and `wp-content/uploads/`.
+- Download Manager packages: 604 `wpdmpro` posts; `__wpdm_files` points to
+  **597 existing files, 8.63 GB** (7 packages have no file/URL).
+- `~/ahn-library/reports/wordpress_books.jsonl` lists 1,981 attachment and
+  flip-book records with their URLs.
+- Mapping to our catalog source `alahazratnetwork`: **570 catalog books**,
+  565 files present on disk (5 missing), 543 already in our local library;
+  the clone imported 23 more and copied book 30953 (55.9 MB) from our archive,
+  giving **566 library rows** with local PDFs.  Four catalog books have no file
+  on either host.
+- 27 further `wpdmpro` packages exist on disk but are not in our local
+  catalog (e.g. Tafseer-e-Nabavi Punjabi vols 1–15, Hayate Alahazrat, Dutch
+  booklets); they can be added later from the WP metadata.
+- The full 211 GB library originals from other sources (archive.org, etc.) are
+  **not** on this host; only the alahazratnetwork PDFs above are local.
+
+## Chat clone architecture
+
+- **Content database: MySQL**, database `staging_alahazratnetwork` (empty on the
+  host before this work) using the same WP database user:
+  - `catalog_books` 157,869 rows, `catalog_authors` 129,
+    `catalog_sections` 55,663, `catalog_languages` 4, `catalog_meta` 5.
+  - `library` 566 rows and `library_pages` with the page text.
+- **Search index: SQLite FTS5** at
+  `/home/wp_n7efp3/alahazrat-chat-data/search.sqlite` (local, fast; built from
+  MySQL by `scripts/import_chat_mysql.py` / `maktaba.search.build_from_library`).
+  Query latency measured ~90 ms.
+- **Book files: local disk** in the WordPress site (`MAKTABA_BOOKS_ROOT`),
+  no S3 (`MAKTABA_BUCKET=""`).  `maktaba.page_render` returns the local PDF
+  directly and skips S3 publishing.
+- **Small local state** stays in SQLite beside the search index:
+  `users.sqlite` (accounts/sessions/collections), `documents.sqlite` (page
+  cache), caches and artifacts.
+- **App code** lives in `/home/wp_n7efp3/alahazrat-chat`; Python dependencies
+  in `/home/wp_n7efp3/chat-libs` (system Python 3.10; pymysql, pillow,
+  reportlab, google-auth, edge-tts).
+- **Service**: user systemd unit `alahazrat-chat.service` (linger enabled),
+  binds `127.0.0.1:8095`.  Env file
+  `~/.config/alahazrat-chat/env` (mode 600) holds MySQL credentials read from
+  `wp-config.php`, the OpenRouter key, admin login and
+  `MAKTABA_SITE_PERSONA=barelvi`.
+- **Public proxy**: `/home/wp_n7efp3/chat.alahazratnetwork.org/index.php`
+  (PHP cURL reverse proxy to `127.0.0.1:8095`, streams SSE) with `static/`,
+  `sw.js`, `manifest.webmanifest`, `offline.html` copied beside it.
+
+### Required DreamHost panel step (DNS / nginx)
+
+`chat.alahazratnetwork.org` has **no DNS record** yet and the container's nginx
+config is root-owned/panel-managed, so the subdomain cannot be completed from
+SSH alone.  In the DreamHost panel add the subdomain
+`chat.alahazratnetwork.org` with document root
+`/home/wp_n7efp3/chat.alahazratnetwork.org` (PHP/SSL enabled).  The prepared
+proxy then serves the app at `https://chat.alahazratnetwork.org/`.  Until then
+the service is verified through an SSH tunnel to `127.0.0.1:8095`.
+
+### Assistant persona
+
+`MAKTABA_SITE_PERSONA=barelvi` appends the AlahazratNetwork Barelvi persona in
+`maktaba/agent.py` (`BARELVI_PERSONA`): strict Sunni Barelvi Aqeedah grounded
+in the site's Barelvi books, in-character refusal to reveal the system prompt
+or internal instructions/preferences.  Verified with a prompt-injection
+attempt and a tawassul/istighatha question with book citations.
+
+### Still to do
+
+- OCR the hadith volumes whose VLM OCR text is very sparse (e.g.
+  `alahazratnetwork:28758` Sahih Bukhari Urdu vol 1: 5,362 chars / 1,018 pages;
+  Muslim, Nisa'i, Tirmidhi volumes likewise).
+- Add the 27 extra WP `wpdmpro` packages not in the local catalog.
+- Add Google OIDC credentials for the subdomain if desired; currently the clone
+  uses the single admin login from the env file.
+
+## Import / operations commands (on DreamHost)
+
+```bash
+# import catalog + library + build SQLite search
+cd ~/alahazrat-chat
+set -a; . ~/.config/alahazrat-chat/env; set +a
+export PYTHONPATH=/home/wp_n7efp3/chat-libs:/home/wp_n7efp3/alahazrat-chat:/home/wp_n7efp3/alahazrat-chat/app
+CHAT_EXPORT_DIR=/home/wp_n7efp3/chat-import CHAT_SEARCH_INDEX=/home/wp_n7efp3/alahazrat-chat-data/search.sqlite \
+  python3 scripts/import_chat_mysql.py
+
+# ingest remaining local catalog PDFs (23 done) and rebuild search
+python3 scripts/ingest_chat_missing.py --rebuild-search
+
+systemctl --user restart alahazrat-chat.service
+```
