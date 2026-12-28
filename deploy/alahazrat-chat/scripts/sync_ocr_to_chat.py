@@ -32,24 +32,37 @@ QUEUE = "/data/maktaba/queue.sqlite"
 HOST = "wp_n7efp3@dp-69043026b6.dreamhostps.com"
 
 
-def pending() -> list[dict]:
+def pending_by_book() -> dict[str, list[dict]]:
     q = sqlite3.connect(QUEUE, timeout=30)
     q.row_factory = sqlite3.Row
-    out = []
+    out: dict[str, list[dict]] = {}
     for bid in TARGET_IDS:
         rows = q.execute(
             "SELECT id, book_id, status FROM tasks WHERE task_type='ocr' AND book_id LIKE ? "
             "AND status IN ('queued','leased')", (f"%{bid}%",)).fetchall()
-        out.extend(dict(r) for r in rows)
+        out[bid] = [dict(r) for r in rows]
     q.close()
     return out
 
 
-def sync() -> None:
+def signature(bid: str) -> tuple | None:
+    lib = sqlite3.connect(LIB, timeout=60)
+    lib.row_factory = sqlite3.Row
+    r = lib.execute("SELECT text_chars, page_count, ingested_at FROM library WHERE book_id=?", (bid,)).fetchone()
+    pages = lib.execute(
+        "SELECT COUNT(*) FROM library_pages WHERE lang=(SELECT lang FROM library WHERE book_id=?) AND book_id=?",
+        (bid, bid)).fetchone()[0]
+    lib.close()
+    if r is None:
+        return None
+    return (int(r["text_chars"] or 0), int(r["page_count"] or 0), r["ingested_at"] or "", int(pages))
+
+
+def sync(book_ids: list[str]) -> None:
     lib = sqlite3.connect(LIB, timeout=60)
     lib.row_factory = sqlite3.Row
     book_rows = []
-    for bid in TARGET_IDS:
+    for bid in book_ids:
         r = lib.execute("SELECT * FROM library WHERE book_id=?", (bid,)).fetchone()
         if r:
             book_rows.append(dict(r))
@@ -93,12 +106,29 @@ def sync() -> None:
 
 def main() -> int:
     interval = int(os.environ.get("CHAT_OCR_SYNC_INTERVAL", "120"))
+    synced: dict[str, tuple] = {}
     while True:
         try:
-            p = pending()
-            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "pending target OCR tasks:", len(p), flush=True)
-            if not p:
-                sync()
+            pending = pending_by_book()
+            ready: list[str] = []
+            sigs: dict[str, tuple | None] = {}
+            for bid in TARGET_IDS:
+                sigs[bid] = signature(bid)
+                if not pending[bid] and sigs[bid] is not None and sigs[bid] != synced.get(bid):
+                    ready.append(bid)
+            if ready:
+                print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                      "syncing finished books:", ", ".join(ready), flush=True)
+                sync(ready)
+                for bid in ready:
+                    if sigs[bid] is not None:
+                        synced[bid] = sigs[bid]
+            pending_count = sum(1 for rows in pending.values() if rows)
+            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  f"books pending: {pending_count}/{len(TARGET_IDS)}, synced: {len(synced)}/{len(TARGET_IDS)}",
+                  flush=True)
+            if pending_count == 0 and len(synced) == len(TARGET_IDS):
+                print("all hadith books synced", flush=True)
                 return 0
         except Exception as exc:
             print("watcher error:", type(exc).__name__, exc, flush=True)

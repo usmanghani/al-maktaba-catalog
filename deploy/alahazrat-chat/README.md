@@ -123,12 +123,13 @@ The DreamHost chat env uses the dedicated key from
   Ibn Majah 1–2, plus Arabic hadith/commentary volumes).  Their continuation
   tasks in `/data/maktaba/queue.sqlite` were raised to priority 9000 so the
   four OCR workers process them first.
-- `deploy/alahazrat-chat/scripts/sync_ocr_to_chat.py` waits for those 21 queue chains to finish, then
-  exports the updated library/pages to DreamHost and runs
-  `deploy/alahazrat-chat/scripts/apply_ocr_sync.py`, which upserts MySQL `library`/`library_pages`
-  (preserving `local_path`) and rebuilds the SQLite search index.  It runs as
-  the AWS service `chat-ocr-sync` so the DreamHost clone gets the OCR text
-  without manual steps.
+- `deploy/alahazrat-chat/scripts/sync_ocr_to_chat.py` watches those 21 queue
+  chains and syncs each book to DreamHost as soon as its own chain has no
+  pending tasks left, then runs `deploy/alahazrat-chat/scripts/apply_ocr_sync.py`,
+  which upserts MySQL `library`/`library_pages` (preserving `local_path`) and
+  rebuilds the SQLite search index.  It runs as the AWS service
+  `chat-ocr-sync` so the DreamHost clone gets OCR text incrementally without
+  manual steps.
 
 ### Still to do
 
