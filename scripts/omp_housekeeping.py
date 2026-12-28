@@ -157,10 +157,19 @@ def main() -> int:
                 break
     except Exception:
         pass
+    try:
+        from openrouter_budget_monitor import daily_check
+        budget_result = daily_check(now=now)
+        budget_line = ("- OpenRouter budget monitor: " +
+                       ("daily Telegram notification sent" if budget_result.get("sent")
+                        else str(budget_result.get("reason") or "not due")))
+    except Exception as exc:
+        budget_line = f"- OpenRouter budget monitor error: {type(exc).__name__}: {exc}"
     report_lines = [
         f"# OMP housekeeping report — {now.strftime('%Y-%m-%d %H:%M UTC')}",
         "",
         f"- Host: `{socket.gethostname()}`",
+        budget_line,
         f"- Services: " + ", ".join(f"{k}={'active' if v else 'DOWN'}" for k, v in svc.items()),
         f"- Timers: " + ", ".join(f"{k}={'active' if v else 'inactive'}" for k, v in timers.items()),
         f"- Search index: {search}",
