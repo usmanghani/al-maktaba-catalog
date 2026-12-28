@@ -7,7 +7,7 @@
   const { make, setLang, api, copyText, renderBlocks, dirFor } = window.MaktabaUI;
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(window.location.search);
-  const shared = window.location.pathname.match(/^\/share\/([\w-]+)\/read\/(\d+)/);
+  const shared = window.location.pathname.match(/(?:^|\/)share\/([\w-]+)\/read\/(\d+)/);
   const embedded = window.parent !== window && params.get('embed') === '1';
   const lang = params.get('lang') || 'ur';
   const bookId = params.get('id') || '';
