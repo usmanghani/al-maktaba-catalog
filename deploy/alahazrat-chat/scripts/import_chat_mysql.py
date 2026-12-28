@@ -15,8 +15,8 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "app"))
 
 from maktaba.mysql_store import MySQLLibrary, connect, settings_from_env  # noqa: E402
 from maktaba.search import build_from_library  # noqa: E402

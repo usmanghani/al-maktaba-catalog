@@ -5,7 +5,7 @@ but which are not yet in the MySQL library (extracted with pdftotext, page by pa
 Run on DreamHost after import_chat_mysql.py:
   set -a; . ~/.config/alahazrat-chat/env; set +a
   PYTHONPATH=/home/wp_n7efp3/chat-libs:/home/wp_n7efp3/alahazrat-chat:/home/wp_n7efp3/alahazrat-chat/app \
-    python3 scripts/ingest_chat_missing.py [--rebuild-search]
+    python3 deploy/alahazrat-chat/scripts/ingest_chat_missing.py [--rebuild-search]
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from maktaba.mysql_store import MySQLLibrary, connect, settings_from_env  # noqa: E402
 from maktaba.search import build_from_library  # noqa: E402
 

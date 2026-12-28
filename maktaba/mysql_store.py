@@ -5,7 +5,7 @@ chat clone's catalog and library in MySQL too (the ``staging_alahazratnetwork``
 database on DreamHost), while the full-text search index stays in a local SQLite
 FTS5 file for fast queries.
 
-Tables are created by ``scripts/import_chat_mysql.py``.  The class interfaces
+Tables are created by ``deploy/alahazrat-chat/scripts/import_chat_mysql.py``.  The class interfaces
 match :class:`maktaba.catalog.Catalog` and :class:`maktaba.library.Library`, so
 the rest of the application does not need to know which backend is active.
 """

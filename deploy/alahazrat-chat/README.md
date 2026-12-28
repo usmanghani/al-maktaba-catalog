@@ -4,6 +4,11 @@ This note records what the DreamHost WordPress host contains and how
 `chat.alahazratnetwork.org` was built on it.  It complements
 `docs/ASSISTANT.md` and `docs/INTEGRATIONS.md`.
 
+Host-specific files live in `deploy/alahazrat-chat/` in the
+`al-maktaba-catalog` repo (proxy, unit, env example, scripts, this README).
+Shared application code (`maktaba/`, `app/`) stays in the core repo so the
+clone does not fork the assistant/reader code.
+
 ## Source host inventory
 
 | Item | Value |
@@ -67,7 +72,7 @@ This note records what the DreamHost WordPress host contains and how
   - `library` 566 rows and `library_pages` with the page text.
 - **Search index: SQLite FTS5** at
   `/home/wp_n7efp3/alahazrat-chat-data/search.sqlite` (local, fast; built from
-  MySQL by `scripts/import_chat_mysql.py` / `maktaba.search.build_from_library`).
+  MySQL by `deploy/alahazrat-chat/scripts/import_chat_mysql.py` / `maktaba.search.build_from_library`).
   Query latency measured ~90 ms.
 - **Book files: local disk** in the WordPress site (`MAKTABA_BOOKS_ROOT`),
   no S3 (`MAKTABA_BUCKET=""`).  `maktaba.page_render` returns the local PDF
@@ -118,9 +123,9 @@ The DreamHost chat env uses the dedicated key from
   Ibn Majah 1–2, plus Arabic hadith/commentary volumes).  Their continuation
   tasks in `/data/maktaba/queue.sqlite` were raised to priority 9000 so the
   four OCR workers process them first.
-- `scripts/sync_ocr_to_chat.py` waits for those 21 queue chains to finish, then
+- `deploy/alahazrat-chat/scripts/sync_ocr_to_chat.py` waits for those 21 queue chains to finish, then
   exports the updated library/pages to DreamHost and runs
-  `scripts/apply_ocr_sync.py`, which upserts MySQL `library`/`library_pages`
+  `deploy/alahazrat-chat/scripts/apply_ocr_sync.py`, which upserts MySQL `library`/`library_pages`
   (preserving `local_path`) and rebuilds the SQLite search index.  It runs as
   the AWS service `chat-ocr-sync` so the DreamHost clone gets the OCR text
   without manual steps.
