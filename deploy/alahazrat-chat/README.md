@@ -138,6 +138,9 @@ every book from the WordPress root site and which pages have OCR/text coverage.
 The static viewer assets live in `deploy/alahazrat-chat/viewer/`; the generator
 writes `index.html`, `ocr.css`, `ocr.js` and `ocr-data.json` to:
 
+- `/home/wp_n7efp3/alahazratnetwork.org/ocr-viewer/` -> **live now** at
+  https://www.alahazratnetwork.org/ocr-viewer/ (static directory; does not
+  modify WordPress pages, theme, or database).
 - `/home/wp_n7efp3/chat.alahazratnetwork.org/ocr/` -> https://chat.alahazratnetwork.org/ocr/
   once the chat subdomain is added in the DreamHost panel.
 - `/home/wp_n7efp3/ocr.alahazratnetwork.org/` -> https://ocr.alahazratnetwork.org/

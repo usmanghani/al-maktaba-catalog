@@ -27,6 +27,7 @@ SITE_ROOT = Path(os.environ.get("MAKTABA_BOOKS_ROOT", "/home/wp_n7efp3/alahazrat
 WP_DB = "alahazratnetwork_org_1"
 SITE_URL = "https://www.alahazratnetwork.org"
 DEFAULT_OUT = [
+    "/home/wp_n7efp3/alahazratnetwork.org/ocr-viewer",
     "/home/wp_n7efp3/chat.alahazratnetwork.org/ocr",
     "/home/wp_n7efp3/ocr.alahazratnetwork.org",
 ]
