@@ -151,13 +151,41 @@ existing user `wp_n7efp3`, no WordPress install, PHP 8.1, Let's Encrypt HTTPS.
 `apply_ocr_sync.py` refreshes `ocr-data.json` after each incremental OCR sync,
 so the public page stays current without a separate timer.
 
+### Path deployment: /chat
+
+The chat is live at https://www.alahazratnetwork.org/chat/ without needing a
+new subdomain or nginx change:
+
+- `alahazrat-chat-path.php` is installed as
+  `wp-content/mu-plugins/alahazrat-chat-path.php`; it intercepts only `/chat`
+  and `/chat/...` and loads `/home/wp_n7efp3/alahazrat-chat/path-proxy.php`.
+- `path-proxy.php` forwards to `127.0.0.1:8095` with
+  `Host: www.alahazratnetwork.org`, `X-Forwarded-Proto: https` and
+  `X-Forwarded-Prefix: /chat`, rewrites absolute app URLs and `Location` /
+  `Set-Cookie` paths, and streams SSE responses.
+- `app/server.py` appends `X-Forwarded-Prefix` to `_base_url()` so generated
+  links, downloads, feeds and artifacts stay under `/chat`.
+- The DreamHost env uses
+  `MAKTABA_PUBLIC_BASE_URL=https://www.alahazratnetwork.org/chat` and has the
+  Google OAuth client ID/secret copied from the main Maktaba deployment.
+- DreamHost's nginx cache can hold old `/chat` responses. After changing
+  app/proxy code, purge affected URLs from the host with
+  `curl https://www.alahazratnetwork.org/purge/chat/` (and specific
+  `/purge/chat/...` paths). The proxy sends `X-Accel-Expires: 0` so fresh
+  responses are not cached again.
+- Google sign-in additionally needs
+  `https://www.alahazratnetwork.org/chat/auth/google/callback` added to the
+  Authorized redirect URIs of the Google OAuth web client. Admin fallback
+  login remains active.
+
 ### Still to do
 
 - Let the prioritized hadith OCR queue finish (21 books, 12,198 pages); the
   `chat-ocr-sync` service applies the results to DreamHost when done.
 - Add the 27 extra WP `wpdmpro` packages not in the local catalog.
-- Add Google OIDC credentials for the subdomain if desired; currently the clone
-  uses the single admin login from the env file.
+- Add `https://www.alahazratnetwork.org/chat/auth/google/callback` in the
+  Google Cloud OAuth client; if the `chat` subdomain is later added, also add
+  its callback and switch `MAKTABA_PUBLIC_BASE_URL` back to the subdomain.
 
 ## Import / operations commands (on DreamHost)
 

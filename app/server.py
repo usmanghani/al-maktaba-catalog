@@ -308,7 +308,14 @@ class CatalogHandler(BaseHTTPRequestHandler):
         proto = (self.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip().lower()
         if proto not in ("http", "https"):
             proto = "https" if "trycloudflare.com" in host.lower() else "http"
-        return f"{proto}://{host}".rstrip("/")
+        prefix = (self.headers.get("X-Forwarded-Prefix") or "").split(",", 1)[0].strip()
+        if prefix:
+            if not prefix.startswith("/"):
+                prefix = "/" + prefix
+            prefix = prefix.rstrip("/")
+            if ".." in prefix or "//" in prefix or not re.fullmatch(r"/[A-Za-z0-9._~/-]+", prefix):
+                prefix = ""
+        return f"{proto}://{host}{prefix}".rstrip("/")
 
     def _cookies(self) -> Dict[str, str]:
         result: Dict[str, str] = {}
