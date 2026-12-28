@@ -54,18 +54,20 @@ def requeue_failed(requeued: set[int]) -> int:
     for bid in TARGET_IDS:
         for r in q.execute(
                 "SELECT id FROM tasks WHERE task_type='ocr' AND book_id LIKE ? "
-                "AND status='failed'", (f"%{bid}%",)).fetchall():
+                "AND (status='failed' OR (status='skipped' AND result LIKE 'skip:ocr_no_text%'))",
+                (f"%{bid}%",)).fetchall():
             tid = int(r["id"])
             if tid in requeued:
                 continue
             q.execute(
                 "UPDATE tasks SET status='queued', attempts=0, worker_id=NULL, lease_until=NULL, "
-                "available_at=?, finished_at=NULL, error=NULL, result=NULL WHERE id=? AND status='failed'",
+                "available_at=?, finished_at=NULL, error=NULL, result=NULL WHERE id=? "
+                "AND (status='failed' OR (status='skipped' AND result LIKE 'skip:ocr_no_text%'))",
                 (now, tid))
             requeued.add(tid)
             n += 1
             print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                  f"requeued failed OCR task {tid} ({bid})", flush=True)
+                  f"requeued failed/skipped OCR task {tid} ({bid})", flush=True)
     q.commit()
     q.close()
     return n
