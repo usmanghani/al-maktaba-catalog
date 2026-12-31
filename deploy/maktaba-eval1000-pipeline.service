@@ -1,0 +1,19 @@
+[Unit]
+Description=Build, Opus-5.6 label and publish 1,000-page stratified OCR eval set
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=8
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=HOME=/home/ec2-user
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash /data/work/al-maktaba-catalog/scripts/run_eval1000_pipeline.sh
+TimeoutStartSec=0
+Restart=on-failure
+RestartSec=120
+Nice=5

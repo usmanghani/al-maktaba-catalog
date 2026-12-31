@@ -238,7 +238,7 @@ class EvalStore:
         s = _clean_str(value, 40).strip()
         return s if s in WORK_ERAS else era_for_century(century)
 
-    def add_item(self, set_id: str, body: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+    def _prepare_item(self, body: Dict[str, Any]) -> Dict[str, Any]:
         book_id = _clean_str(body.get("book_id"), 220).strip()
         if not book_id:
             raise EvalError("book_id is required")
@@ -302,48 +302,100 @@ class EvalStore:
                 image_file = self._store_image(img_path)
             except Exception:
                 image_file = ""
+        return {
+            "book_id": book_id, "page_no": page_no, "lang": lang, "title": title, "century": century,
+            "ref_text": ref_text, "ref_source": ref_source, "category": category, "work_era": work_era,
+            "layout": layout, "notes": notes, "include": include, "image_file": image_file,
+        }
 
+    def add_item(self, set_id: str, body: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+        p = self._prepare_item(body)
         now = utc_now()
         with self._lock():
             data = self._load()
             s = self._get_set_unlocked(data, set_id)
             items = s.setdefault("items", {})
             for existing in items.values():
-                if (str(existing.get("lang")) == lang and str(existing.get("book_id")) == book_id
-                        and int(existing.get("page_no") or 0) == page_no):
+                if (str(existing.get("lang")) == p["lang"] and str(existing.get("book_id")) == p["book_id"]
+                        and int(existing.get("page_no") or 0) == p["page_no"]):
                     if body.get("replace"):
-                        existing.update(self._apply_item_patch(existing, body, ref_text, category, work_era, layout, notes, include, image_file, now))
+                        existing.update(self._apply_item_patch(existing, body, p["ref_text"], p["category"], p["work_era"], p["layout"], p["notes"], p["include"], p["image_file"], now))
                         s["updated_at"] = now
                         self._save_unlocked(data)
                         return self._public_item(existing), False
                     return self._public_item(existing), False
-
-            item_id = uuid.uuid4().hex
-            item = {
-                "item_id": item_id,
-                "id": _clean_str(body.get("id"), 80) or f"eval_{item_id[:12]}",
-                "lang": lang,
-                "book_id": book_id,
-                "title": title,
-                "page_no": page_no,
-                "pdf_page": page_no,
-                "category": category,
-                "work_era": work_era,
-                "century": century,
-                "layout": layout,
-                "notes": notes,
-                "reference_text": ref_text,
-                "reference_source": ref_source,
-                "include": include,
-                "image_file": image_file,
-                "metrics": body.get("metrics") if isinstance(body.get("metrics"), dict) else {},
-                "created_at": now,
-                "updated_at": now,
-            }
-            items[item_id] = item
+            item = self._new_item_record(body, p, now)
+            items[item["item_id"]] = item
             s["updated_at"] = now
             self._save_unlocked(data)
             return self._public_item(item), True
+
+    @staticmethod
+    def _new_item_record(body: Dict[str, Any], p: Dict[str, Any], now: str) -> Dict[str, Any]:
+        item_id = uuid.uuid4().hex
+        return {
+            "item_id": item_id,
+            "id": _clean_str(body.get("id"), 80) or f"eval_{item_id[:12]}",
+            "lang": p["lang"], "book_id": p["book_id"], "title": p["title"], "page_no": p["page_no"],
+            "pdf_page": p["page_no"], "category": p["category"], "work_era": p["work_era"],
+            "century": p["century"], "layout": p["layout"], "notes": p["notes"],
+            "reference_text": p["ref_text"], "reference_source": p["ref_source"],
+            "include": p["include"], "image_file": p["image_file"],
+            "metrics": body.get("metrics") if isinstance(body.get("metrics"), dict) else {},
+            "created_at": now, "updated_at": now,
+        }
+
+    def import_items_bulk(self, set_id: str, items: List[Dict[str, Any]], replace: bool = True, chunk_size: int = 200) -> Dict[str, Any]:
+        """Import up to 2,000 items in bounded transactions (one JSON load/save per chunk)."""
+        if not isinstance(items, list) or len(items) > 2000:
+            raise EvalError("items must be a list of at most 2,000 entries")
+        created = updated = skipped = 0
+        errors: List[str] = []
+        size = max(1, int(chunk_size))
+        for start in range(0, len(items), size):
+            prepared: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+            for entry in items[start:start + size]:
+                if not isinstance(entry, dict):
+                    skipped += 1
+                    continue
+                body = dict(entry)
+                if body.get("page_no") is None and body.get("pdf_page") is not None:
+                    body["page_no"] = body.get("pdf_page")
+                if body.get("reference_text") is None and isinstance(entry.get("reference_text_inline"), str):
+                    body["reference_text"] = entry["reference_text_inline"]
+                try:
+                    prepared.append((body, self._prepare_item(body)))
+                except EvalError as exc:
+                    skipped += 1
+                    errors.append(str(exc))
+            now = utc_now()
+            with self._lock():
+                data = self._load()
+                s = self._get_set_unlocked(data, set_id)
+                imap = s.setdefault("items", {})
+                index = {(str(v.get("lang")), str(v.get("book_id")), int(v.get("page_no") or 0)): k for k, v in imap.items()}
+                dirty = False
+                for body, p in prepared:
+                    key = (p["lang"], p["book_id"], p["page_no"])
+                    existing_key = index.get(key)
+                    if existing_key is not None:
+                        existing = imap[existing_key]
+                        if replace or body.get("replace"):
+                            existing.update(self._apply_item_patch(existing, body, p["ref_text"], p["category"], p["work_era"], p["layout"], p["notes"], p["include"], p["image_file"], now))
+                            updated += 1
+                            dirty = True
+                        else:
+                            skipped += 1
+                        continue
+                    rec = self._new_item_record(body, p, now)
+                    imap[rec["item_id"]] = rec
+                    index[key] = rec["item_id"]
+                    created += 1
+                    dirty = True
+                if dirty:
+                    s["updated_at"] = now
+                    self._save_unlocked(data)
+        return {"created": created, "updated": updated, "skipped": skipped, "errors": errors[:20], "set": self.get_set(set_id)}
 
     def _apply_item_patch(
         self,

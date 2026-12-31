@@ -649,7 +649,20 @@
     });
     $('#evalShownCount').textContent = items.length + ' of ' + (state.currentSet.items || []).length + ' shown';
     if (!items.length) { box.append(el('p', 'empty', 'No items match. Click a page in the Books tab and choose “Add to eval set”, or import a manifest JSON.')); return; }
-    for (const item of items) box.append(renderEvalCard(item));
+    const per = 60;
+    const pagesN = Math.max(1, Math.ceil(items.length / per));
+    state.evalItemPage = Math.max(1, Math.min(state.evalItemPage || 1, pagesN));
+    const startI = (state.evalItemPage - 1) * per;
+    for (const item of items.slice(startI, startI + per)) box.append(renderEvalCard(item));
+    if (pagesN > 1) {
+      const bar = el('div', 'pager');
+      const prev = el('button', '', '← Prev 60'); prev.type = 'button'; prev.disabled = state.evalItemPage <= 1;
+      prev.addEventListener('click', () => { state.evalItemPage--; renderEvalItems(); $('#evalItems').scrollIntoView({ block: 'start' }); });
+      const next = el('button', '', 'Next 60 →'); next.type = 'button'; next.disabled = state.evalItemPage >= pagesN;
+      next.addEventListener('click', () => { state.evalItemPage++; renderEvalItems(); $('#evalItems').scrollIntoView({ block: 'start' }); });
+      bar.append(prev, el('span', 'meta', `Page ${state.evalItemPage} of ${pagesN} (showing ${startI + 1}–${Math.min(items.length, startI + per)})`), next);
+      box.append(bar);
+    }
   }
 
   function renderEvalCard(item) {

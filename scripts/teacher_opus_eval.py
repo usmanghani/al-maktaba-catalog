@@ -53,7 +53,7 @@ def read_oauth_access_token() -> str:
     return str(tok)
 
 
-def transcribe_page(image_path: Path, model: str = TEACHER_MODEL, max_tokens: int = 8192, attempts: int = 3) -> dict:
+def transcribe_page(image_path: Path, model: str = TEACHER_MODEL, max_tokens: int = 16384, attempts: int = 10) -> dict:
     b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
     last_err = None
     for attempt in range(1, attempts + 1):
@@ -101,8 +101,18 @@ def transcribe_page(image_path: Path, model: str = TEACHER_MODEL, max_tokens: in
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
             last_err = f"HTTP {exc.code}: {detail}"
+            if exc.code == 401 and attempt < attempts:
+                time.sleep(15)  # re-read OAuth token from agent.db on next attempt
+                continue
             if exc.code in (429, 500, 502, 503, 529) and attempt < attempts:
-                time.sleep(min(30, 2 ** attempt * 3))
+                ra = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    wait = float(ra) if ra else 0.0
+                except ValueError:
+                    wait = 0.0
+                if wait <= 0:
+                    wait = min(150.0, (2 ** min(attempt, 6)) * 4)
+                time.sleep(min(240.0, max(wait, 5.0)))
                 continue
             raise RuntimeError(last_err) from exc
         except Exception as exc:
@@ -117,6 +127,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--max-tokens", type=int, default=16384)
+    ap.add_argument("--attempts", type=int, default=10)
+    ap.add_argument("--checkpoint-every", type=int, default=20)
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
 
@@ -129,8 +142,24 @@ def main() -> int:
     print(f"Pages total: {len(manifest.get('pages', []))}, to label with {TEACHER_MODEL}: {len(todo)}", flush=True)
     errors = []
     done = 0
+    def checkpoint() -> None:
+        labelled_n = 0
+        for pp in manifest.get("pages", []):
+            rp = base / pp["reference"]
+            if rp.is_file():
+                labelled_n += 1
+                pp.setdefault("reference_model", TEACHER_MODEL)
+                pp["reference_sha256"] = hashlib.sha256(rp.read_bytes()).hexdigest()
+                pp["reference_chars"] = len(rp.read_text(encoding="utf-8"))
+        manifest["teacher_model"] = TEACHER_MODEL
+        manifest["teacher_labelled_pages"] = labelled_n
+        tmp_m = manifest_path.with_suffix(".json.tmp")
+        tmp_m.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp_m.replace(manifest_path)
+
+    since_ckpt = 0
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        futures = {pool.submit(transcribe_page, base / p["image"]): p for p in todo}
+        futures = {pool.submit(transcribe_page, base / p["image"], TEACHER_MODEL, args.max_tokens, args.attempts): p for p in todo}
         for fut in as_completed(futures):
             p = futures[fut]
             try:
@@ -145,8 +174,12 @@ def main() -> int:
                 p["reference_sha256"] = hashlib.sha256(ref_path.read_bytes()).hexdigest()
                 p["reference_chars"] = len(res["text"])
                 done += 1
-                if done % 6 == 0 or done == len(todo):
-                    print(f"labelled {done}/{len(todo)}", flush=True)
+                since_ckpt += 1
+                if since_ckpt >= args.checkpoint_every:
+                    since_ckpt = 0
+                    checkpoint()
+                if done % 10 == 0 or done == len(todo):
+                    print(f"labelled this run {done}/{len(todo)} (total labelled {done + (len(manifest['pages']) - len(todo))}/{len(manifest['pages'])})", flush=True)
             except Exception as exc:
                 errors.append({"id": p["id"], "error": str(exc)})
                 print(f"ERROR {p['id']}: {exc}", flush=True)

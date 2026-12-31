@@ -10,3 +10,4 @@ catalog.sqlite.tmp
 __pycache__/
 *.pyc
 .pytest_cache/
+eval/ocr_stratified_1000/images/

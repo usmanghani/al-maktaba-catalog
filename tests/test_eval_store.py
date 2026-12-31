@@ -158,3 +158,33 @@ class EvalApiHttpTests(unittest.TestCase):
         cookie = (r.getheader("Set-Cookie") or "").split(";", 1)[0]
         conn.close()
         return cookie, ""
+
+
+class BulkImportTests(unittest.TestCase):
+    def test_import_items_bulk_creates_updates_and_skips(self):
+        import base64
+        import io
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from maktaba.eval_store import EvalStore
+
+        with tempfile.TemporaryDirectory() as td:
+            st = EvalStore(Path(td))
+            s = st.create_set("Bulk")
+            buf = io.BytesIO()
+            Image.new("RGB", (320, 440), "white").save(buf, format="JPEG")
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            items = [{
+                "lang": "ur", "book_id": f"b{i % 100}", "page_no": i + 1,
+                "reference_text": f"صفحہ {i + 1}", "category": "raster_only", "image_b64": b64,
+            } for i in range(450)]
+            r1 = st.import_items_bulk(s["id"], items, replace=True, chunk_size=200)
+            self.assertEqual(r1["created"], 450)
+            self.assertEqual(r1["set"]["item_count"], 450)
+            self.assertEqual(r1["set"]["reference_count"], 450)
+            r2 = st.import_items_bulk(s["id"], items, replace=False)
+            self.assertEqual(r2["skipped"], 450)
+            r3 = st.import_items_bulk(s["id"], items[:10], replace=True)
+            self.assertEqual(r3["updated"], 10)
+            self.assertEqual(st.get_set(s["id"])["item_count"], 450)
