@@ -406,6 +406,42 @@ reader/in-book search/full-text search) and exercise the query layers, HTTP API 
 socket, queue leases/retry/throttling/stats, text quality gates, and the MCP server over stdio.
 Current suite: 66 tests (`tests/test_catalog.py`, `tests/test_queue.py`, `tests/test_search.py`, `tests/test_benchmark.py`, `tests/test_recovery.py`, `tests/test_harvest.py`, `tests/test_refresh_index.py`).
 
+## Chat feedback & continuous improvement
+
+On both Maktaba and Alahazratnetwork chat, every assistant turn has **Good / Bad** buttons and
+**Suggest answer** (freeform comment + ideal answer text). A **Feedback** button in the sidebar
+opens the feedback manager:
+
+- Import feedback from a chat link (e.g. `https://www.alahazratnetwork.org/chat/?c=…`) plus a specific
+  question and a good answer. Original question/answer are only auto-pulled from sessions the user
+  owns or that are public; private sessions are never leaked to other users.
+- Browse/filter collected feedback; admins (`MAKTABA_ADMIN_EMAIL` or `MAKTABA_ADMIN_EMAILS`) can
+  mark items `approved` to share them with all users and download JSONL/JSON datasets.
+- Personalization loop: `AccountStore.feedback_examples_for()` retrieves relevant preferred-answer
+  examples for the current question (user's own non-archived entries + admin-approved entries) and
+  adds them to the assistant's context as style/factual references.
+
+Endpoints: `GET/POST /api/feedback`, `PATCH/DELETE /api/feedback/<id>` plus POST-safe subroutes
+`POST /api/feedback/<id>/update` and `/delete` (for WAFs that block PATCH/DELETE), and
+`GET /api/feedback/export?format=jsonl|json` (JSONL emits `{messages: [user, assistant], metadata}`
+training examples for entries with a non-empty `suggested_answer`). Stored in `turn_feedback` in
+`users.sqlite` via `AccountStore`.
+
+## OCR viewers & eval-set manager
+
+- Maktaba: `/ocr` (signed-in), data from `/api/ocr-viewer/data` (built by
+  `scripts/build_ocr_viewer_maktaba.py` and refreshed by `maktaba-ocr-viewer.timer` every 15 min) and
+  per-book page detail from `/api/ocr-viewer/book`. Eval-set APIs are under `/api/eval/*`, backed by
+  `maktaba/eval_store.py` at `MAKTABA_EVAL_STORE_DIR` (default `/data/maktaba/ocr-eval`).
+- Alahazratnetwork: `https://www.alahazratnetwork.org/ocr-viewer/` (also `/ocr-viewer` on the site).
+  Viewer data and eval-set reading, images, and JSON/ZIP export are public; mutations require
+  `X-Eval-Admin-Key` matching `EVAL_ADMIN_KEY` in `~/.config/alahazrat-chat/env` (leave it in session
+  storage via the "Eval admin key" button in the UI). PHP bridge `eval_api.php` lives alongside the
+  viewer on DreamHost and calls `scripts/eval_store_cli.py` (shared `EvalStore` with MySQL
+  `library_pages` text lookup and `pdftoppm` rendering). Write actions use plain POST operation
+  routes (`/update`, `/delete`) so WordPress/nginx method blocks and `rocket-nginx` microcaching
+  cannot serve stale or 405/418 responses.
+
 ## Data source & attribution
 
 Catalog data: **Al-Maktaba al-Basiqa** by Abu Ameer Khusraw —

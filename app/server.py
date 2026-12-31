@@ -43,6 +43,8 @@ from maktaba.protocols import MAX_RPC_BATCH  # noqa: E402
 from maktaba.ratelimit import RateLimiter  # noqa: E402
 from maktaba.agent import AssistantService  # noqa: E402
 from maktaba.web_api import AssistantWebAPI, SESSION_COOKIE  # noqa: E402
+from maktaba.eval_store import EvalStore, EvalError  # noqa: E402
+from maktaba.eval_backend import make_store as make_eval_store, book_coverage  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PLUGINS_DIR = REPO_ROOT / "plugins"
@@ -532,6 +534,23 @@ class CatalogHandler(BaseHTTPRequestHandler):
         try:
             if AssistantWebAPI(self).handle_get(path, query):
                 return
+            if path == "/api/ocr-viewer/data":
+                data_path = Path(os.environ.get("MAKTABA_OCR_VIEWER_DATA", "/data/maktaba/ocr-viewer/ocr-data.json"))
+                if not data_path.is_file():
+                    self._error(503, "OCR viewer data is not built yet")
+                    return
+                self._send(200, data_path.read_bytes(), "application/json; charset=utf-8", extra={"Cache-Control": "no-store"})
+                return
+            if path == "/api/ocr-viewer/book":
+                lang = str((query.get("lang") or [""])[0])
+                book_id = str((query.get("id") or query.get("book_id") or [""])[0])
+                if not book_id:
+                    self._error(400, "id is required")
+                    return
+                self._json(book_coverage(lang, book_id))
+                return
+            if self._handle_eval_api("GET", path, query):
+                return
             if path.startswith("/api/"):
                 self._handle_api(path, query)
             else:
@@ -560,6 +579,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
         try:
             if AssistantWebAPI(self).handle_post(path, query):
                 return
+            if self._handle_eval_api("POST", path, query):
+                return
             if path == "/api/profile":
                 self._handle_profile_post()
             elif path == "/api/chat":
@@ -586,6 +607,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         try:
+            if self._handle_eval_api("PATCH", path, {}):
+                return
             if not AssistantWebAPI(self).handle_patch(path):
                 self._error(404, "unknown API endpoint")
         except ValueError as exc:
@@ -606,6 +629,8 @@ class CatalogHandler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         try:
+            if self._handle_eval_api("DELETE", path, {}):
+                return
             if not AssistantWebAPI(self).handle_delete(path):
                 self._error(404, "unknown API endpoint")
         except ValueError as exc:
@@ -617,6 +642,124 @@ class CatalogHandler(BaseHTTPRequestHandler):
         except Exception:  # pragma: no cover
             traceback.print_exc()
             self._error(500, "internal server error")
+
+    # -- OCR viewer eval-set management ------------------------------------
+    def _eval_store(self) -> EvalStore:
+        st = getattr(self.server, "eval_store", None)
+        if st is None:
+            root = Path(os.environ.get("MAKTABA_EVAL_STORE_DIR", "/data/maktaba/ocr-eval"))
+            st = make_eval_store(root, os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite"))
+            self.server.eval_store = st  # type: ignore[attr-defined]
+        return st
+
+    def _handle_eval_api(self, method: str, path: str, query: Dict[str, list]) -> bool:
+        if not path.startswith("/api/eval/"):
+            return False
+        store = self._eval_store()
+        try:
+            if method == "GET" and path == "/api/eval/sets":
+                self._json({"sets": store.list_sets()})
+                return True
+            if method == "POST" and path == "/api/eval/sets":
+                body = self._read_json(64 * 1024) or {}
+                if not isinstance(body, dict):
+                    raise ValueError("JSON object required")
+                entry = store.create_set(
+                    str(body.get("name") or ""), str(body.get("description") or ""),
+                    str(body.get("strategy") or "manual"), body.get("set_id"), body.get("tags"),
+                )
+                self._json({"set": entry}, status=201)
+                return True
+            m_img = re.fullmatch(r"/api/eval/images/([^/]+)", path)
+            if method == "GET" and m_img:
+                p = store.image_path(unquote(m_img.group(1)))
+                if p is None:
+                    self._error(404, "image not found")
+                    return True
+                self._send(200, p.read_bytes(), "image/jpeg", extra={"Cache-Control": "private, max-age=3600"})
+                return True
+            if method == "GET" and path == "/api/eval/prefill":
+                lang = str((query.get("lang") or [""])[0])
+                book_id = str((query.get("book_id") or query.get("id") or [""])[0])
+                page_no = int((query.get("page") or ["1"])[0] or 1)
+                self._json({"prefill": store.prefill(lang, book_id, page_no)})
+                return True
+            m = re.fullmatch(r"/api/eval/sets/([^/]+)(?:/(.*))?", path)
+            if not m:
+                self._error(404, "unknown eval endpoint")
+                return True
+            set_id = unquote(m.group(1))
+            rest = m.group(2) or ""
+            if not rest:
+                if method == "GET":
+                    self._json({"set": store.get_set(set_id)})
+                elif method in ("PATCH", "POST"):
+                    body = self._read_json(64 * 1024) or {}
+                    self._json({"set": store.update_set(set_id, body)})
+                elif method == "DELETE":
+                    store.delete_set(set_id)
+                    self._json({"ok": True})
+                else:
+                    self._error(405, "method not allowed")
+                return True
+            if rest == "export" and method == "GET":
+                if (query.get("format") or [""])[0] == "zip":
+                    data = store.export_zip_bytes(set_id)
+                    fname = re.sub(r"[^A-Za-z0-9_.-]", "_", set_id)
+                    self._send(200, data, "application/zip",
+                               extra={"Content-Disposition": f'attachment; filename="{fname}.zip"'})
+                else:
+                    payload = json.dumps(store.export_manifest(set_id), ensure_ascii=False, indent=2).encode("utf-8")
+                    fname = re.sub(r"[^A-Za-z0-9_.-]", "_", set_id)
+                    self._send(200, payload, "application/json; charset=utf-8",
+                               extra={"Content-Disposition": f'attachment; filename="{fname}-manifest.json"'})
+                return True
+            if rest == "items" and method == "POST":
+                body = self._read_json(2 * 1024 * 1024) or {}
+                if not isinstance(body, dict):
+                    raise ValueError("JSON object required")
+                item, created = store.add_item(set_id, body)
+                self._json({"item": item, "created": created}, status=201 if created else 200)
+                return True
+            if rest == "import" and method == "POST":
+                body = self._read_json(16 * 1024 * 1024) or {}
+                if not isinstance(body, dict):
+                    raise ValueError("JSON object required")
+                items = body.get("items")
+                if items is None and isinstance(body.get("pages"), list):
+                    items = body.get("pages")
+                if items is None and isinstance(body.get("manifest"), dict):
+                    items = body["manifest"].get("pages")
+                if items is None:
+                    raise ValueError("items or pages array is required")
+                result = store.import_items(set_id, items, replace=bool(body.get("replace", True)))
+                self._json(result)
+                return True
+            m_re = re.fullmatch(r"items/([^/]+)/reimport", rest)
+            if m_re and method == "POST":
+                self._json({"item": store.reimport_item_text(set_id, unquote(m_re.group(1)))})
+                return True
+            m_it = re.fullmatch(r"items/([^/]+)", rest)
+            if m_it:
+                item_id = unquote(m_it.group(1))
+                if method == "DELETE":
+                    store.delete_item(set_id, item_id)
+                    self._json({"ok": True})
+                    return True
+                if method in ("PATCH", "POST"):
+                    body = self._read_json(2 * 1024 * 1024) or {}
+                    if body.get("_method") == "DELETE":
+                        store.delete_item(set_id, item_id)
+                        self._json({"ok": True})
+                        return True
+                    self._json({"item": store.update_item(set_id, item_id, body)})
+                    return True
+            self._error(404, "unknown eval endpoint")
+        except EvalError as exc:
+            self._error(exc.status, str(exc))
+        except ValueError as exc:
+            self._error(400, str(exc) or "bad request")
+        return True
 
     # -- API ---------------------------------------------------------------
     def _handle_api(self, path: str, query: Dict[str, list]) -> None:
@@ -1466,6 +1609,7 @@ class CatalogHandler(BaseHTTPRequestHandler):
 
         extra: Optional[Dict[str, Any]] = None
         page = {"/": "assistant.html", "/assistant": "assistant.html", "/read": "reader.html",
+                "/ocr": "ocr.html", "/ocr/": "ocr.html",
                 "/classic": "index.html", "/index.html": "index.html", "/offline.html": "offline.html"}.get(path)
         if page:
             self.send_html(page)

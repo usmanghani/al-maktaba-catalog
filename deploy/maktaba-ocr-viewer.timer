@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Maktaba OCR viewer coverage data
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Persistent=true
+RandomizedDelaySec=30
+Unit=maktaba-ocr-viewer.service
+
+[Install]
+WantedBy=timers.target

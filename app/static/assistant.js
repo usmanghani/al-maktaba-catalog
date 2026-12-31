@@ -35,6 +35,7 @@
     userAvatar: $('userAvatar'),
     userName: $('userName'),
     userEmail: $('userEmail'),
+    feedbackBtn: $('feedbackBtn'),
     settingsBtn: $('settingsBtn'),
     logoutBtn: $('logoutBtn'),
     menuBtn: $('menuBtn'),
@@ -69,7 +70,23 @@
     newTokenBox: $('newTokenBox'),
     newTokenValue: $('newTokenValue'),
     copyTokenBtn: $('copyTokenBtn'),
-    tokenList: $('tokenList')
+    tokenList: $('tokenList'),
+    feedbackModal: $('feedbackModal'),
+    feedbackClose: $('feedbackClose'),
+    feedbackImportForm: $('feedbackImportForm'),
+    feedbackChatUrl: $('feedbackChatUrl'),
+    feedbackQuestion: $('feedbackQuestion'),
+    feedbackGoodAnswer: $('feedbackGoodAnswer'),
+    feedbackImportComment: $('feedbackImportComment'),
+    feedbackImportBtn: $('feedbackImportBtn'),
+    feedbackImportStatus: $('feedbackImportStatus'),
+    feedbackUseCurrentBtn: $('feedbackUseCurrentBtn'),
+    feedbackFilter: $('feedbackFilter'),
+    feedbackAllWrap: $('feedbackAllWrap'),
+    feedbackAllToggle: $('feedbackAllToggle'),
+    feedbackExportJsonl: $('feedbackExportJsonl'),
+    feedbackExportJson: $('feedbackExportJson'),
+    feedbackList: $('feedbackList')
   };
 
   const state = {
@@ -82,7 +99,9 @@
     starting: false,
     runs: {},
     tokens: [],
-    loadSeq: 0
+    loadSeq: 0,
+    feedbackIsAdmin: false,
+    feedbackItems: []
   };
 
   /* ---------- Small DOM / formatting helpers ---------- */
@@ -621,7 +640,11 @@
       container.appendChild(renderWelcome());
       return;
     }
-    for (const message of messages) container.appendChild(renderMessage(message));
+    let lastUserMsg = null;
+    for (const message of messages) {
+      if (message.role === 'user') lastUserMsg = message;
+      container.appendChild(renderMessage(message, lastUserMsg));
+    }
     if (run) {
       run.view = null;
       container.appendChild(renderRun(run));
@@ -635,7 +658,7 @@
     return row;
   }
 
-  function renderMessage(message) {
+  function renderMessage(message, prevUser) {
     const role = message.role === 'user' ? 'user' : 'assistant';
     const row = messageShell(role);
     if (role === 'user') {
@@ -667,9 +690,244 @@
         }
       });
     }
+    row.appendChild(renderTurnFeedback(message, prevUser));
     const time = formatTimestamp(message.created_at);
     if (time) row.appendChild(make('div', 'message-time', time));
     return row;
+  }
+
+  function renderTurnFeedback(message, prevUser) {
+    const wrap = make('div', 'turn-feedback');
+    const bar = make('div', 'feedback-bar');
+    const fb = message.feedback || null;
+    const status = make('span', 'feedback-status', fb && (fb.rating || fb.comment || fb.suggested_answer) ? 'Feedback saved' : '');
+    const mkBtn = function (label, rating) {
+      const b = make('button', 'fb-btn', label);
+      b.type = 'button';
+      if (rating) b.setAttribute('data-rating', rating);
+      if (fb && rating && fb.rating === rating) b.classList.add('active');
+      return b;
+    };
+    const upBtn = mkBtn('👍 Good', 'up');
+    const downBtn = mkBtn('👎 Bad', 'down');
+    const suggestBtn = mkBtn(fb && fb.has_suggestion ? 'Edit good answer' : 'Suggest answer', '');
+    bar.append(upBtn, downBtn, suggestBtn, status);
+    wrap.appendChild(bar);
+
+    const editor = make('div', 'feedback-editor');
+    editor.hidden = true;
+    const commentTa = document.createElement('textarea');
+    commentTa.rows = 2;
+    commentTa.maxLength = 8000;
+    commentTa.dir = 'auto';
+    commentTa.placeholder = 'Comment: what worked or what was wrong? (optional)';
+    commentTa.value = (fb && fb.comment) || '';
+    const answerTa = document.createElement('textarea');
+    answerTa.rows = 6;
+    answerTa.maxLength = 20000;
+    answerTa.dir = 'auto';
+    answerTa.placeholder = 'Suggested good answer — write the reply you would prefer…';
+    answerTa.value = (fb && fb.suggested_answer) || '';
+    const ea = make('div', 'feedback-editor-actions');
+    const saveBtn = make('button', 'btn primary small', 'Save feedback');
+    saveBtn.type = 'button';
+    const copyOrigBtn = make('button', 'btn ghost small', 'Start from original answer');
+    copyOrigBtn.type = 'button';
+    const cancelBtn = make('button', 'btn ghost small', 'Close');
+    cancelBtn.type = 'button';
+    const edStatus = make('span', 'feedback-status');
+    ea.append(saveBtn, copyOrigBtn, cancelBtn, edStatus);
+    editor.append(commentTa, answerTa, ea);
+    wrap.appendChild(editor);
+
+    const payloadBase = function () {
+      return {
+        session_id: state.session ? state.session.id : '',
+        assistant_message_id: message.id,
+        user_message_id: prevUser ? prevUser.id : null,
+        question: prevUser ? prevUser.content : '',
+        answer: message.content
+      };
+    };
+    const sendRating = async function (r) {
+      const existing = message.feedback || {};
+      upBtn.disabled = downBtn.disabled = true;
+      status.textContent = 'Saving…';
+      try {
+        let out;
+        if (existing.id && existing.rating === r) {
+          out = await api('/api/feedback/' + encodeURIComponent(existing.id) + '/update', { method: 'POST', body: { rating: '' } });
+        } else {
+          const body = Object.assign(payloadBase(), { rating: r });
+          out = await api('/api/feedback', { method: 'POST', body: body });
+        }
+        message.feedback = out.feedback;
+        upBtn.classList.toggle('active', message.feedback.rating === 'up');
+        downBtn.classList.toggle('active', message.feedback.rating === 'down');
+        suggestBtn.textContent = message.feedback.has_suggestion ? 'Edit good answer' : 'Suggest answer';
+        status.textContent = message.feedback.rating || message.feedback.has_suggestion ? 'Feedback saved' : '';
+      } catch (err) {
+        status.textContent = err.message || 'Could not save feedback';
+      } finally {
+        upBtn.disabled = downBtn.disabled = false;
+      }
+    };
+    upBtn.addEventListener('click', function () { sendRating('up'); });
+    downBtn.addEventListener('click', function () { sendRating('down'); });
+    suggestBtn.addEventListener('click', function () { editor.hidden = !editor.hidden; });
+    cancelBtn.addEventListener('click', function () { editor.hidden = true; });
+    copyOrigBtn.addEventListener('click', function () {
+      if (!answerTa.value.trim()) answerTa.value = message.content || '';
+      answerTa.focus();
+    });
+    saveBtn.addEventListener('click', async function () {
+      saveBtn.disabled = true;
+      edStatus.textContent = 'Saving…';
+      try {
+        const body = Object.assign(payloadBase(), {
+          comment: commentTa.value,
+          good_answer: answerTa.value,
+          rating: (message.feedback && message.feedback.rating) || ''
+        });
+        if (message.feedback && message.feedback.id) body.id = message.feedback.id;
+        const out = await api('/api/feedback', { method: 'POST', body: body });
+        message.feedback = out.feedback;
+        suggestBtn.textContent = message.feedback.has_suggestion ? 'Edit good answer' : 'Suggest answer';
+        edStatus.textContent = 'Saved — used for future related questions';
+        status.textContent = 'Feedback saved';
+      } catch (err) {
+        edStatus.textContent = err.message || 'Could not save feedback';
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+    return wrap;
+  }
+
+  /* ---------- Feedback manager modal ---------- */
+
+  function openFeedbackModal() {
+    if (!state.authenticated) return;
+    els.feedbackImportStatus.textContent = '';
+    els.feedbackModal.hidden = false;
+    loadFeedbackList();
+  }
+
+  function closeFeedbackModal() {
+    els.feedbackModal.hidden = true;
+  }
+
+  function updateFeedbackExportLinks() {
+    const extra = els.feedbackAllToggle.checked && state.feedbackIsAdmin ? '&all=1' : '';
+    els.feedbackExportJsonl.href = '/api/feedback/export?format=jsonl' + extra;
+    els.feedbackExportJson.href = '/api/feedback/export?format=json' + extra;
+  }
+
+  async function loadFeedbackList() {
+    clearNode(els.feedbackList);
+    els.feedbackList.appendChild(make('p', 'token-empty', 'Loading feedback…'));
+    try {
+      const data = await api('/api/feedback');
+      state.feedbackIsAdmin = Boolean(data.is_admin);
+      els.feedbackAllWrap.hidden = !state.feedbackIsAdmin;
+      state.feedbackItems = Array.isArray(data.feedback) ? data.feedback : [];
+      updateFeedbackExportLinks();
+      renderFeedbackList();
+    } catch (err) {
+      clearNode(els.feedbackList);
+      els.feedbackList.appendChild(make('p', 'token-empty error', err.message || 'Could not load feedback'));
+    }
+  }
+
+  function renderFeedbackList() {
+    clearNode(els.feedbackList);
+    const fval = els.feedbackFilter.value || '';
+    let items = state.feedbackItems.slice();
+    if (fval.indexOf('rating:') === 0) {
+      const r = fval.slice(7);
+      items = items.filter(function (x) { return x.rating === r; });
+    } else if (fval.indexOf('status:') === 0) {
+      const st = fval.slice(7);
+      items = items.filter(function (x) { return x.status === st; });
+    }
+    if (!items.length) {
+      els.feedbackList.appendChild(make('p', 'token-empty', 'No feedback yet. Rate any assistant turn above or import feedback from a chat link.'));
+      return;
+    }
+    for (const item of items) {
+      const card = make('div', 'feedback-item');
+      card.setAttribute('role', 'listitem');
+      const head = make('div', 'feedback-item-head');
+      if (item.rating) head.appendChild(make('span', 'fb-badge' + (item.rating === 'down' ? ' down' : ''), item.rating === 'up' ? 'Good' : 'Bad'));
+      head.appendChild(make('span', '', 'Status: ' + (item.status || 'new')));
+      if (item.has_suggestion) head.appendChild(make('span', '', 'Has good answer'));
+      head.appendChild(make('span', '', formatShortDate(item.updated_at) || ''));
+      card.appendChild(head);
+      card.appendChild(make('div', 'feedback-q', item.question || '')).dir = 'auto';
+      if (item.suggested_answer) card.appendChild(make('div', 'feedback-suggestion', 'Preferred: ' + item.suggested_answer)).dir = 'auto';
+      else if (item.answer) card.appendChild(make('div', 'feedback-a', item.answer.slice(0, 600))).dir = 'auto';
+      if (item.comment) card.appendChild(make('div', 'feedback-comment', 'Note: ' + item.comment)).dir = 'auto';
+
+      const actions = make('div', 'feedback-item-actions');
+      if (state.feedbackIsAdmin) {
+        const sel = document.createElement('select');
+        for (const st of ['new', 'approved', 'archived']) {
+          const o = document.createElement('option'); o.value = st; o.textContent = 'Status: ' + st; sel.appendChild(o);
+        }
+        sel.value = item.status || 'new';
+        sel.addEventListener('change', async function () {
+          try {
+            await api('/api/feedback/' + encodeURIComponent(item.id) + '/update', { method: 'POST', body: { status: sel.value } });
+            item.status = sel.value;
+          } catch (err) { setChatStatus(err.message || 'Could not update feedback status', true); }
+        });
+        actions.appendChild(sel);
+      }
+      const del = make('button', 'btn ghost small', 'Delete');
+      del.type = 'button';
+      del.addEventListener('click', async function () {
+        if (!window.confirm('Delete this feedback entry?')) return;
+        try {
+          await api('/api/feedback/' + encodeURIComponent(item.id) + '/delete', { method: 'POST', body: {} });
+          await loadFeedbackList();
+        } catch (err) { setChatStatus(err.message || 'Could not delete feedback', true); }
+      });
+      actions.appendChild(del);
+      card.appendChild(actions);
+      els.feedbackList.appendChild(card);
+    }
+  }
+
+  async function submitImportedFeedback(ev) {
+    ev.preventDefault();
+    if (els.feedbackImportBtn.disabled) return;
+    els.feedbackImportBtn.disabled = true;
+    els.feedbackImportStatus.classList.remove('error');
+    els.feedbackImportStatus.textContent = 'Saving…';
+    const url = els.feedbackChatUrl.value.trim() || (state.session ? window.location.origin + '/?c=' + encodeURIComponent(state.session.id) : '');
+    try {
+      await api('/api/feedback', {
+        method: 'POST',
+        body: {
+          chat_url: url,
+          question: els.feedbackQuestion.value.trim(),
+          good_answer: els.feedbackGoodAnswer.value.trim(),
+          comment: els.feedbackImportComment.value.trim()
+        }
+      });
+      els.feedbackQuestion.value = '';
+      els.feedbackGoodAnswer.value = '';
+      els.feedbackImportComment.value = '';
+      els.feedbackImportStatus.textContent = 'Saved. Add another question from the same link or view it below.';
+      await loadFeedbackList();
+    } catch (err) {
+      if (err.status !== 401) {
+        els.feedbackImportStatus.textContent = err.message || 'Could not save feedback.';
+        els.feedbackImportStatus.classList.add('error');
+      }
+    } finally {
+      els.feedbackImportBtn.disabled = false;
+    }
   }
 
   function renderWelcome() {
@@ -1503,6 +1761,7 @@
 
   function closeAllModals() {
     els.settingsModal.hidden = true;
+    els.feedbackModal.hidden = true;
     hideReader();
     hideRawToken();
     setMobileSidebar(false);
@@ -1531,6 +1790,25 @@
   function bindEvents() {
     els.newSessionBtn.addEventListener('click', function () { startNewSession(); });
     els.settingsBtn.addEventListener('click', openSettings);
+    els.feedbackBtn.addEventListener('click', openFeedbackModal);
+    els.feedbackClose.addEventListener('click', closeFeedbackModal);
+    els.feedbackModal.addEventListener('click', function (ev) {
+      if (ev.target === els.feedbackModal) closeFeedbackModal();
+    });
+    els.feedbackImportForm.addEventListener('submit', submitImportedFeedback);
+    els.feedbackUseCurrentBtn.addEventListener('click', function () {
+      if (state.session) els.feedbackChatUrl.value = window.location.origin + '/?c=' + encodeURIComponent(state.session.id);
+    });
+    els.feedbackFilter.addEventListener('change', renderFeedbackList);
+    els.feedbackAllToggle.addEventListener('change', async function () {
+      updateFeedbackExportLinks();
+      try {
+        const allParam = els.feedbackAllToggle.checked && state.feedbackIsAdmin ? '?all=1' : '';
+        const data = await api('/api/feedback' + allParam);
+        state.feedbackItems = Array.isArray(data.feedback) ? data.feedback : [];
+        renderFeedbackList();
+      } catch (err) { setChatStatus(err.message || 'Could not load feedback', true); }
+    });
     els.logoutBtn.addEventListener('click', logout);
     els.settingsClose.addEventListener('click', closeSettings);
     els.settingsModal.addEventListener('click', function (ev) {
@@ -1579,7 +1857,9 @@
 
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') return;
-      if (!els.settingsModal.hidden) {
+      if (!els.feedbackModal.hidden) {
+        closeFeedbackModal();
+      } else if (!els.settingsModal.hidden) {
         closeSettings();
       } else if (!els.readerOverlay.hidden) {
         closeReader();

@@ -1,0 +1,12 @@
+Options -Indexes
+DirectoryIndex index.html index.php
+RewriteEngine On
+
+# Eval-set management and image API handled by eval_api.php.
+RewriteRule ^api/eval(?:/(.*))?$ eval_api.php?route=$1 [QSA,L,NC]
+
+# Never rewrite existing static files/directories.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+

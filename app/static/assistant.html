@@ -60,6 +60,7 @@
           </div>
         </div>
         <div class="sidebar-actions">
+          <button id="feedbackBtn" type="button" class="btn ghost">Feedback</button>
           <button id="settingsBtn" type="button" class="btn ghost">Settings &amp; tokens</button>
           <button id="logoutBtn" type="button" class="btn ghost">Logout</button>
           <a class="btn ghost classic-link" href="/classic">Classic catalog</a>
@@ -214,6 +215,74 @@
             <li><strong>Hindi · Male</strong><a class="podcast-feed-link" href="/feed/hi/male.xml">/feed/hi/male.xml</a></li>
             <li><strong>Hindi · Female</strong><a class="podcast-feed-link" href="/feed/hi/female.xml">/feed/hi/female.xml</a></li>
           </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="feedbackModal" class="modal-backdrop" hidden>
+    <div class="settings-dialog feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="feedbackHeading">
+      <header class="settings-head">
+        <div>
+          <span class="eyebrow">Continuous improvement</span>
+          <h2 id="feedbackHeading">Improve the assistant</h2>
+        </div>
+        <button id="feedbackClose" type="button" class="btn ghost small" aria-label="Close feedback">Close</button>
+      </header>
+      <div class="settings-body">
+        <section class="settings-section" aria-labelledby="importFeedbackHeading">
+          <h3 id="importFeedbackHeading">Import feedback from a chat link</h3>
+          <p>Paste a collection chat link such as <code>https://www.alahazratnetwork.org/chat/?c=…</code>, name a specific question, and write the good answer it should have given. Answers are only pulled automatically from sessions you own or that are public.</p>
+          <form id="feedbackImportForm" class="settings-form">
+            <label class="field" for="feedbackChatUrl">
+              <span>Chat link</span>
+              <input id="feedbackChatUrl" type="url" maxlength="500" placeholder="https://www.alahazratnetwork.org/chat/?c=ses_…">
+            </label>
+            <div class="token-actions">
+              <button id="feedbackUseCurrentBtn" type="button" class="btn ghost small">Use current collection link</button>
+            </div>
+            <label class="field" for="feedbackQuestion">
+              <span>Specific question</span>
+              <textarea id="feedbackQuestion" rows="2" maxlength="8000" dir="auto" placeholder="What was the exact user question?" required></textarea>
+            </label>
+            <label class="field" for="feedbackGoodAnswer">
+              <span>Good answer</span>
+              <textarea id="feedbackGoodAnswer" rows="5" maxlength="20000" dir="auto" placeholder="Write the ideal answer here…" required></textarea>
+            </label>
+            <label class="field" for="feedbackImportComment">
+              <span>What was wrong with the original answer? (optional)</span>
+              <textarea id="feedbackImportComment" rows="2" maxlength="8000" dir="auto" placeholder="Optional notes for review"></textarea>
+            </label>
+            <div class="form-actions">
+              <button id="feedbackImportBtn" type="submit" class="btn primary small">Save feedback</button>
+              <span id="feedbackImportStatus" class="inline-status" role="status"></span>
+            </div>
+          </form>
+        </section>
+
+        <section class="settings-section" aria-labelledby="feedbackListHeading">
+          <h3 id="feedbackListHeading">Collected feedback</h3>
+          <p>Your feedback with a good answer is used to guide your future related questions. Admins can approve entries to share them with all users, and export datasets for evaluation or fine-tuning.</p>
+          <div class="feedback-toolbar">
+            <label class="field feedback-filter" for="feedbackFilter">
+              <span>Filter</span>
+              <select id="feedbackFilter">
+                <option value="">All feedback</option>
+                <option value="rating:down">Marked needing work</option>
+                <option value="rating:up">Marked helpful</option>
+                <option value="status:approved">Approved examples</option>
+                <option value="status:new">New / unreviewed</option>
+              </select>
+            </label>
+            <label id="feedbackAllWrap" class="feedback-all-check" hidden>
+              <input id="feedbackAllToggle" type="checkbox"> All users (admin)
+            </label>
+            <div class="feedback-export">
+              <a id="feedbackExportJsonl" class="btn ghost small" href="/api/feedback/export?format=jsonl" download>Download JSONL</a>
+              <a id="feedbackExportJson" class="btn ghost small" href="/api/feedback/export?format=json" download>Download JSON</a>
+            </div>
+          </div>
+          <div id="feedbackList" class="feedback-list" role="list"></div>
         </section>
       </div>
     </div>

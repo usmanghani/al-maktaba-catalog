@@ -1,0 +1,13 @@
+[Unit]
+Description=Build Maktaba OCR viewer coverage data
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data/work/al-maktaba-catalog
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/scripts/build_ocr_viewer_maktaba.py
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal

@@ -9,7 +9,7 @@ import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from maktaba import auth as google_auth, page_render, share_page
 from maktaba.accounts import SUPPORTED_LANGS
@@ -139,6 +139,16 @@ class AssistantWebAPI:
         if include_messages:
             out["messages"] = [{k: m[k] for k in ("id", "role", "content", "tool_events", "created_at")}
                                for m in self.store.list_messages(session["id"], user_id)]
+            fb_by_msg: Dict[int, Dict[str, Any]] = {}
+            try:
+                for fb in self.store.list_feedback(user_id, session_id=session["id"], limit=500):
+                    if fb.get("assistant_message_id") is not None:
+                        fb_by_msg[int(fb["assistant_message_id"])] = fb
+            except Exception:
+                fb_by_msg = {}
+            for m in out["messages"]:
+                if m["role"] == "assistant" and m["id"] in fb_by_msg:
+                    m["feedback"] = self._feedback_view(fb_by_msg[m["id"]], full=False)
         out["items"] = [self._item_view(i) for i in self.store.list_items(session["id"], user_id)]
         out["artifacts"] = [self._artifact_view(a, "/api/artifacts") for a in self.store.list_artifacts(session["id"], user_id)]
         return out
@@ -278,6 +288,56 @@ class AssistantWebAPI:
                 return True
             self.h._json({"tokens": self.store.list_api_tokens(int(user["id"]))})
             return True
+        if path == "/api/feedback":
+            user = self._require_user()
+            if not user:
+                return True
+            is_admin = self.store.is_admin_user(user)
+            rows = self.store.list_feedback(
+                int(user["id"]),
+                status=(query.get("status") or [""])[0] or None,
+                rating=(query.get("rating") or [""])[0] or None,
+                session_id=(query.get("session_id") or [""])[0] or None,
+                include_all=bool(is_admin and (query.get("all") or [""])[0] == "1"),
+                limit=500,
+            )
+            self.h._json({"feedback": [self._feedback_view(f, full=True) for f in rows], "is_admin": is_admin})
+            return True
+        if path == "/api/feedback/export":
+            user = self._require_user()
+            if not user:
+                return True
+            is_admin = self.store.is_admin_user(user)
+            rows = self.store.list_feedback(
+                int(user["id"]),
+                status=(query.get("status") or [""])[0] or None,
+                include_all=bool(is_admin and (query.get("all") or [""])[0] == "1"),
+                limit=1000,
+            )
+            examples = [self._feedback_view(f, full=True) for f in rows if (f.get("suggested_answer") or "").strip()]
+            fmt = (query.get("format") or ["jsonl"])[0]
+            if fmt == "json":
+                payload = json.dumps({"count": len(examples), "examples": examples}, ensure_ascii=False, indent=2).encode("utf-8")
+                self.h._send(200, payload, "application/json; charset=utf-8",
+                             extra={"Content-Disposition": 'attachment; filename="maktaba-feedback.json"'})
+                return True
+            lines = []
+            for ex in examples:
+                item = {
+                    "messages": [
+                        {"role": "user", "content": ex["question"]},
+                        {"role": "assistant", "content": ex["suggested_answer"]},
+                    ],
+                    "metadata": {
+                        "feedback_id": ex["id"], "rating": ex["rating"], "status": ex["status"],
+                        "comment": ex["comment"], "session_id": ex["session_id"], "model": ex["model"],
+                    },
+                }
+                lines.append(json.dumps(item, ensure_ascii=False))
+            body = ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")
+            self.h._send(200, body, "application/jsonl; charset=utf-8",
+                         extra={"Content-Disposition": 'attachment; filename="maktaba-feedback.jsonl"'})
+            return True
         if path == "/api/sessions":
             user = self._require_user()
             if not user:
@@ -360,6 +420,22 @@ class AssistantWebAPI:
         m = re.fullmatch(r"/api/shared/([\w-]+)/copy", path)
         if m:
             return self._handle_copy_shared(m.group(1))
+        if path == "/api/feedback":
+            user = self._require_user()
+            if not user:
+                return True
+            return self._handle_feedback_post(user)
+        m_fb = re.fullmatch(r"/api/feedback/([0-9a-f]{12,32})/(update|delete)", path)
+        if m_fb:
+            user = self._require_user()
+            if not user:
+                return True
+            if m_fb.group(2) == "delete":
+                return self._feedback_delete(user, m_fb.group(1))
+            body = self.h._read_json(256 * 1024) or {}
+            if not isinstance(body, dict):
+                raise ValueError("JSON object required")
+            return self._feedback_patch(user, m_fb.group(1), body)
         if path == "/api/tokens":
             user = self._require_account_owner()
             if not user:
@@ -701,6 +777,9 @@ class AssistantWebAPI:
             fields = {k: body[k] for k in ("name", "language", "gender") if k in body and body[k] is not None}
             self.h._json({"user": self._user_safe(self.store.update_user(int(user["id"]), **fields))})
             return True
+        m = re.fullmatch(r"/api/feedback/([0-9a-f]{12,32})", path)
+        if m:
+            return self._feedback_patch(user, m.group(1), body)
         m = re.fullmatch(r"/api/sessions/([^/]+)", path)
         if m:
             session_id = m.group(1)
@@ -748,6 +827,9 @@ class AssistantWebAPI:
                 session = self.store.get_session(m.group(1), int(user["id"]))
                 self.h._json({"ok": True, "session": self._session_view(session) if session else {}})
             return True
+        m = re.fullmatch(r"/api/feedback/([0-9a-f]{12,32})", path)
+        if m:
+            return self._feedback_delete(user, m.group(1))
         m = re.fullmatch(r"/api/tokens/(\d+)", path)
         if m:
             if self._require_account_owner() is None:
@@ -758,6 +840,165 @@ class AssistantWebAPI:
                 self.h._json({"ok": True})
             return True
         self.h._error(404, "unknown API endpoint")
+        return True
+
+    def _feedback_patch(self, user: Dict[str, Any], fid: str, body: Dict[str, Any]) -> bool:
+        row = self.store.update_feedback(
+            fid, int(user["id"]), body, allow_admin=self.store.is_admin_user(user)
+        )
+        if row is None:
+            self.h._error(404, "feedback not found")
+        else:
+            self.h._json({"feedback": self._feedback_view(row, full=True)})
+        return True
+
+    def _feedback_delete(self, user: Dict[str, Any], fid: str) -> bool:
+        if self.store.delete_feedback(fid, int(user["id"]), allow_admin=self.store.is_admin_user(user)):
+            self.h._json({"ok": True})
+        else:
+            self.h._error(404, "feedback not found")
+        return True
+
+    # ---- feedback / continuous improvement -------------------------------
+    @staticmethod
+    def _feedback_view(f: Dict[str, Any], full: bool = True) -> Dict[str, Any]:
+        keys = ("id", "session_id", "user_message_id", "assistant_message_id", "rating", "comment",
+                "suggested_answer", "status", "include_in_training", "created_at", "updated_at")
+        out = {k: f.get(k) for k in keys}
+        out["has_suggestion"] = bool((f.get("suggested_answer") or "").strip())
+        if full:
+            out["question"] = f.get("question") or ""
+            out["answer"] = f.get("answer") or ""
+            out["source_url"] = f.get("source_url") or ""
+            out["model"] = f.get("model") or ""
+        return out
+
+    def _pair_from_session(self, session: Dict[str, Any], question_hint: str = "", assistant_message_id: Optional[int] = None):
+        msgs = self.store.list_messages(session["id"], int(session["user_id"]), limit=1000)
+        chosen_user = None
+        chosen_assistant = None
+        if assistant_message_id is not None:
+            for i, m in enumerate(msgs):
+                if m["role"] == "assistant" and int(m["id"]) == int(assistant_message_id):
+                    chosen_assistant = m
+                    for prev in reversed(msgs[:i]):
+                        if prev["role"] == "user":
+                            chosen_user = prev
+                            break
+                    break
+        elif question_hint.strip():
+            qn = " ".join(question_hint.lower().split())
+            for i, m in enumerate(msgs):
+                if m["role"] != "user":
+                    continue
+                mn = " ".join((m["content"] or "").lower().split())
+                if qn in mn or mn in qn:
+                    chosen_user = m
+                    for nxt in msgs[i + 1:]:
+                        if nxt["role"] == "assistant":
+                            chosen_assistant = nxt
+                            break
+                        if nxt["role"] == "user":
+                            break
+                    break
+        else:
+            for i in range(len(msgs) - 1, -1, -1):
+                if msgs[i]["role"] == "user":
+                    chosen_user = msgs[i]
+                    for nxt in msgs[i + 1:]:
+                        if nxt["role"] == "assistant":
+                            chosen_assistant = nxt
+                            break
+                    break
+        return chosen_user, chosen_assistant
+
+    def _feedback_from_link(self, url: str, user: Dict[str, Any], question_hint: str, assistant_message_id: Optional[int]):
+        parts = urlsplit(url.strip())
+        if parts.scheme and parts.scheme not in ("http", "https"):
+            raise ValueError("chat_url must be an http(s) link")
+        query = parse_qs(parts.query)
+        sid = (query.get("c") or [""])[0]
+        slug_m = re.search(r"/share/([\w-]+)", parts.path)
+        session = None
+        if sid and re.fullmatch(r"[A-Za-z0-9_-]{4,80}", sid):
+            session = self.store.get_accessible_session(sid, int(user["id"]))
+        elif slug_m:
+            session = self.store.get_public_session(slug_m.group(1))
+        if session is not None:
+            session["user_id"] = int(session["user_id"])
+            u, a = self._pair_from_session(session, question_hint, assistant_message_id)
+            sid_out = session["id"]
+        else:
+            # Never reveal private session contents to non-owners; still allow
+            # saving the question and good answer the user typed.
+            sid_out = sid if re.fullmatch(r"[A-Za-z0-9_-]{4,80}", sid or "") else ""
+            u = a = None
+        return session is not None, sid_out, u, a
+
+    def _handle_feedback_post(self, user: Dict[str, Any]) -> bool:
+        if self._limited(f"feedback:{user['id']}", 40, 60, "too many feedback submissions; wait a minute"):
+            return True
+        body = self.h._read_json(256 * 1024) or {}
+        if not isinstance(body, dict):
+            raise ValueError("JSON object required")
+        user_id = int(user["id"])
+        chat_url = str(body.get("chat_url") or "")[:500].strip()
+        question = str(body.get("question") or "")
+        answer = str(body.get("answer") or "")
+        good_answer = body.get("good_answer", body.get("suggested_answer"))
+        suggested_answer = str(good_answer if good_answer is not None else "")
+        comment = str(body.get("comment") or "")
+        rating = str(body.get("rating") or "")
+        sid = str(body.get("session_id") or "")
+        am_id = body.get("assistant_message_id")
+        um_id = body.get("user_message_id")
+        am_id = int(am_id) if isinstance(am_id, int) or str(am_id or "").isdigit() else None
+        um_id = int(um_id) if isinstance(um_id, int) or str(um_id or "").isdigit() else None
+
+        if chat_url:
+            found, link_sid, u, a = self._feedback_from_link(chat_url, user, question, am_id)
+            sid = sid or link_sid
+            if found:
+                if not question.strip() and u:
+                    question = u["content"]
+                    um_id = um_id or u["id"]
+                elif u and not um_id:
+                    um_id = u["id"]
+                if not answer and a:
+                    answer = a["content"]
+                    am_id = am_id or a["id"]
+                elif a and not am_id:
+                    am_id = a["id"]
+            if not question.strip() or not suggested_answer.strip():
+                if not (question.strip() and (rating in ("up", "down") or comment.strip())):
+                    raise ValueError("import from chat link needs question and good_answer (suggested_answer)")
+
+        if sid and (not question.strip() or (not answer and am_id)):
+            session = self.store.get_session(sid, user_id)
+            if session:
+                session["user_id"] = user_id
+                u, a = self._pair_from_session(session, question, am_id)
+                if u and not question.strip():
+                    question = u["content"]
+                    um_id = um_id or u["id"]
+                if a and not answer:
+                    answer = a["content"]
+                    am_id = am_id or a["id"]
+
+        if not question.strip():
+            raise ValueError("question is required")
+        if not (rating.strip() or comment.strip() or suggested_answer.strip()):
+            raise ValueError("provide a rating, comment, or suggested answer")
+        source_url = chat_url or (f"{self.h._base_url()}/?c={sid}" if sid else "")
+        fid = str(body.get("id") or "") or None
+        row = self.store.upsert_feedback(
+            user_id, question, answer,
+            session_id=sid, user_message_id=um_id, assistant_message_id=am_id,
+            rating=rating, comment=comment, suggested_answer=suggested_answer,
+            status="new", include_in_training=bool(body.get("include_in_training", True)),
+            source_url=source_url, model=str(body.get("model") or "")[:120], feedback_id=fid,
+        )
+        self.h._json({"feedback": self._feedback_view(row, full=True)}, status=200 if fid else 201)
         return True
 
     # ---- artifacts / public sharing -------------------------------------

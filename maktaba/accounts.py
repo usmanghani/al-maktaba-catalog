@@ -130,6 +130,28 @@ CREATE INDEX IF NOT EXISTS idx_items_session ON collection_items(session_id, cre
 CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts(session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_user ON agent_sessions(user_id, deleted_at, updated_at);
 CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id, revoked_at);
+CREATE TABLE IF NOT EXISTS turn_feedback (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    user_message_id INTEGER,
+    assistant_message_id INTEGER,
+    question TEXT NOT NULL DEFAULT '',
+    answer TEXT NOT NULL DEFAULT '',
+    rating TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL DEFAULT '',
+    suggested_answer TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'new',
+    include_in_training INTEGER NOT NULL DEFAULT 1,
+    source_url TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_user ON turn_feedback(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_feedback_session ON turn_feedback(session_id, assistant_message_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_status ON turn_feedback(status, include_in_training);
 """
 
 
@@ -719,3 +741,209 @@ class AccountStore:
             with self._connect() as con:
                 con.execute("UPDATE a2a_tasks SET state='canceled', updated_at=? WHERE id=? AND user_id=?", (_now(), task_id, int(user_id)))
         return self.a2a_get_task(task_id, user_id)
+
+    # ---- turn feedback / continuous improvement --------------------------
+    @staticmethod
+    def _feedback_row(row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d["include_in_training"] = bool(d.get("include_in_training", 1))
+        d["created_at"] = float(d.get("created_at") or 0.0)
+        d["updated_at"] = float(d.get("updated_at") or 0.0)
+        return d
+
+    @staticmethod
+    def is_admin_user(user: Optional[Dict[str, Any]]) -> bool:
+        if not user:
+            return False
+        emails = {
+            e.strip().lower()
+            for e in (os.environ.get("MAKTABA_ADMIN_EMAILS") or os.environ.get("MAKTABA_ADMIN_EMAIL") or "").split(",")
+            if e.strip()
+        }
+        return bool(emails and str(user.get("email") or "").strip().lower() in emails)
+
+    def get_accessible_session(self, session_id: str, user_id: int) -> Optional[Dict[str, Any]]:
+        """Return session if owned by user_id or publicly shared."""
+        with self._connect() as con:
+            row = con.execute(
+                "SELECT id, user_id, title, language, is_public, share_slug FROM agent_sessions "
+                "WHERE id=? AND deleted_at IS NULL AND (user_id=? OR is_public=1)",
+                (session_id, int(user_id)),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def upsert_feedback(
+        self,
+        user_id: int,
+        question: str,
+        answer: str = "",
+        *,
+        session_id: str = "",
+        user_message_id: Optional[int] = None,
+        assistant_message_id: Optional[int] = None,
+        rating: str = "",
+        comment: str = "",
+        suggested_answer: str = "",
+        status: str = "new",
+        include_in_training: bool = True,
+        source_url: str = "",
+        model: str = "",
+        feedback_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        now = _now()
+        rating = rating if rating in ("up", "down", "good", "bad") else ""
+        status = status if status in ("new", "approved", "archived") else "new"
+        fields = (
+            str(session_id or "")[:120],
+            int(user_message_id) if user_message_id is not None else None,
+            int(assistant_message_id) if assistant_message_id is not None else None,
+            str(question or "")[:8000],
+            str(answer or "")[:20000],
+            rating,
+            str(comment or "")[:8000],
+            str(suggested_answer or "")[:20000],
+            status,
+            1 if include_in_training else 0,
+            str(source_url or "")[:500],
+            str(model or "")[:120],
+            now,
+        )
+        with self._connect() as con:
+            row = None
+            if feedback_id:
+                row = con.execute("SELECT * FROM turn_feedback WHERE id=? AND user_id=?", (str(feedback_id), int(user_id))).fetchone()
+            elif assistant_message_id is not None:
+                row = con.execute(
+                    "SELECT * FROM turn_feedback WHERE user_id=? AND assistant_message_id=? ORDER BY updated_at DESC LIMIT 1",
+                    (int(user_id), int(assistant_message_id)),
+                ).fetchone()
+            if row is not None:
+                fid = row["id"]
+                # Preserve admin approval unless explicitly passed.
+                next_status = row["status"] if status == "new" and row["status"] in ("approved", "archived") else status
+                vals = list(fields)
+                vals[8] = next_status
+                for idx, col in ((0, "session_id"), (1, "user_message_id"), (2, "assistant_message_id"),
+                                 (3, "question"), (4, "answer"), (5, "rating"), (6, "comment"), (7, "suggested_answer")):
+                    if vals[idx] in ("", None):
+                        vals[idx] = row[col]
+                vals.append(fid)
+                con.execute(
+                    "UPDATE turn_feedback SET session_id=?, user_message_id=?, assistant_message_id=?, question=?, answer=?, "
+                    "rating=?, comment=?, suggested_answer=?, status=?, include_in_training=?, source_url=?, model=?, updated_at=? WHERE id=?",
+                    tuple(vals),
+                )
+            else:
+                fid = uuid.uuid4().hex[:24]
+                con.execute(
+                    "INSERT INTO turn_feedback (id, user_id, session_id, user_message_id, assistant_message_id, question, answer, "
+                    "rating, comment, suggested_answer, status, include_in_training, source_url, model, updated_at, created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (fid, int(user_id)) + fields[:-1] + (now, now),
+                )
+            out = con.execute("SELECT * FROM turn_feedback WHERE id=?", (fid,)).fetchone()
+            return self._feedback_row(out)
+
+    def list_feedback(
+        self,
+        user_id: int,
+        *,
+        status: Optional[str] = None,
+        rating: Optional[str] = None,
+        session_id: Optional[str] = None,
+        include_all: bool = False,
+        limit: int = 200,
+    ) -> List[Dict[str, Any]]:
+        clauses = []
+        params: List[Any] = []
+        if not include_all:
+            clauses.append("user_id=?")
+            params.append(int(user_id))
+        if status in ("new", "approved", "archived"):
+            clauses.append("status=?")
+            params.append(status)
+        if rating in ("up", "down", "good", "bad"):
+            clauses.append("rating=?")
+            params.append(rating)
+        if session_id:
+            clauses.append("session_id=?")
+            params.append(str(session_id))
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        params.append(max(1, min(int(limit), 1000)))
+        with self._connect() as con:
+            rows = con.execute(
+                f"SELECT * FROM turn_feedback {where} ORDER BY updated_at DESC LIMIT ?", tuple(params)
+            ).fetchall()
+            return [self._feedback_row(r) for r in rows]
+
+    def update_feedback(self, feedback_id: str, user_id: int, patch: Dict[str, Any], allow_admin: bool = False) -> Optional[Dict[str, Any]]:
+        cols: List[str] = []
+        vals: List[Any] = []
+        mapping = {
+            "question": ("question", str, 8000),
+            "answer": ("answer", str, 20000),
+            "comment": ("comment", str, 8000),
+            "suggested_answer": ("suggested_answer", str, 20000),
+            "session_id": ("session_id", str, 120),
+            "source_url": ("source_url", str, 500),
+        }
+        for key, (col, typ, limit) in mapping.items():
+            if key in patch:
+                cols.append(f"{col}=?")
+                vals.append(str(patch[key] or "")[:limit])
+        if "rating" in patch:
+            r = str(patch.get("rating") or "")
+            if r not in ("", "up", "down", "good", "bad"):
+                raise ValueError("rating must be up, down, or empty")
+            cols.append("rating=?")
+            vals.append(r)
+        if "include_in_training" in patch:
+            cols.append("include_in_training=?")
+            vals.append(1 if patch["include_in_training"] else 0)
+        if allow_admin and "status" in patch:
+            st = str(patch.get("status") or "")
+            if st not in ("new", "approved", "archived"):
+                raise ValueError("status must be new, approved or archived")
+            cols.append("status=?")
+            vals.append(st)
+        if not cols:
+            with self._connect() as con:
+                row = con.execute("SELECT * FROM turn_feedback WHERE id=? AND user_id=?", (feedback_id, int(user_id))).fetchone()
+            return self._feedback_row(row) if row else None
+        cols.append("updated_at=?")
+        vals.extend([_now(), feedback_id, int(user_id)])
+        with self._connect() as con:
+            cur = con.execute(f"UPDATE turn_feedback SET {', '.join(cols)} WHERE id=? AND user_id=?", tuple(vals))
+            if cur.rowcount == 0:
+                return None
+            row = con.execute("SELECT * FROM turn_feedback WHERE id=?", (feedback_id,)).fetchone()
+            return self._feedback_row(row)
+
+    def delete_feedback(self, feedback_id: str, user_id: int, allow_admin: bool = False) -> bool:
+        with self._connect() as con:
+            if allow_admin:
+                cur = con.execute("DELETE FROM turn_feedback WHERE id=?", (feedback_id,))
+            else:
+                cur = con.execute("DELETE FROM turn_feedback WHERE id=? AND user_id=?", (feedback_id, int(user_id)))
+            return cur.rowcount > 0
+
+    def feedback_examples_for(self, user_id: int, query_text: str, limit: int = 2) -> List[Dict[str, Any]]:
+        """Return relevant preferred-answer examples for this user (own + admin-approved)."""
+        import re as _re
+        tokens = set(t.lower() for t in _re.findall(r"[\w؀-ۿ]{3,}", query_text or ""))
+        if not tokens:
+            return []
+        with self._connect() as con:
+            rows = con.execute(
+                "SELECT * FROM turn_feedback WHERE include_in_training=1 AND length(suggested_answer) > 0 "
+                "AND (status='approved' OR user_id=?) ORDER BY updated_at DESC LIMIT 300",
+                (int(user_id),),
+            ).fetchall()
+        scored = []
+        for r in rows:
+            qtoks = set(t.lower() for t in _re.findall(r"[\w؀-ۿ]{3,}", r["question"] or ""))
+            overlap = len(tokens & qtoks)
+            if overlap > 0:
+                scored.append((overlap + (0.5 if r["status"] == "approved" else 0.0), r))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [self._feedback_row(r) for _, r in scored[:max(1, min(int(limit), 5))]]

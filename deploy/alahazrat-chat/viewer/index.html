@@ -3,66 +3,115 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AlahazratNetwork — OCR Viewer</title>
-<meta name="description" content="Public viewer of OCR text coverage for books on alahazratnetwork.org">
-<link rel="stylesheet" href="ocr.css?v=3">
+<title>AlahazratNetwork — OCR Viewer &amp; Eval Sets</title>
+<meta name="description" content="Public OCR coverage viewer for alahazratnetwork.org with an eval-set manager">
+<link rel="stylesheet" href="ocr.css?v=6">
 </head>
-<body>
+<body data-site="alahazratnetwork" data-ocr-data="ocr-data.json" data-eval-base="eval_api.php">
 <header class="top">
   <div class="brand">
-    <div class="logo">M</div>
+    <div class="logo">ع</div>
     <div>
       <h1>AlahazratNetwork OCR Viewer</h1>
-      <p class="sub">Which pages of the books on <a href="https://www.alahazratnetwork.org" target="_blank" rel="noreferrer">alahazratnetwork.org</a> have searchable/OCR text.</p>
+      <p class="sub">Which pages of the books on <a href="https://www.alahazratnetwork.org" target="_blank" rel="noreferrer">alahazratnetwork.org</a> have OCR/searchable text — plus the OCR evaluation-set manager.</p>
     </div>
   </div>
-  <div id="updated" class="updated"></div>
+  <div class="top-right">
+    <div id="updated" class="updated"></div>
+  </div>
 </header>
 
 <main>
-  <section id="stats" class="stats"></section>
+  <nav class="view-tabs" role="tablist" aria-label="Viewer sections">
+    <button id="viewBooksBtn" class="view-tab active" type="button" role="tab" aria-selected="true">Books &amp; OCR coverage</button>
+    <button id="viewEvalBtn" class="view-tab" type="button" role="tab" aria-selected="false">Eval sets</button>
+    <button id="evalKeyBtn" type="button" class="btn-ghost small" hidden>Eval admin key</button>
+  </nav>
 
-  <section class="controls">
-    <label class="search"><span>Search books</span>
-      <input id="q" type="search" placeholder="Title, author, book id…" autocomplete="off">
-    </label>
-    <label><span>Language</span>
-      <select id="lang"><option value="">All</option></select>
-    </label>
-    <label><span>Status</span>
-      <select id="status">
-        <option value="">All</option>
-        <option value="complete">Complete</option>
-        <option value="partial">Partial</option>
-        <option value="none">Not OCR’d</option>
-      </select>
-    </label>
-    <label><span>Text source</span>
-      <select id="source">
-        <option value="">All</option>
-        <option value="vlm_ocr">OCR</option>
-        <option value="pdftotext">PDF text</option>
-        <option value="none">None</option>
-      </select>
-    </label>
-    <label><span>Sort</span>
-      <select id="sort">
-        <option value="coverage">Coverage (high → low)</option>
-        <option value="missing">Most missing pages</option>
-        <option value="title">Title</option>
-        <option value="pages">Page count</option>
-      </select>
-    </label>
-  </section>
-
-  <div class="legend">
-    <span><i class="sw text"></i> text present</span>
-    <span><i class="sw blank"></i> page processed, blank</span>
-    <span><i class="sw missing"></i> not OCR’d</span>
+  <div id="booksView">
+    <section id="stats" class="stats"></section>
+    <section class="controls">
+      <label class="search"><span>Search books</span>
+        <input id="q" type="search" placeholder="Title, author, book id…" autocomplete="off">
+      </label>
+      <label><span>Language</span><select id="lang"><option value="">All</option></select></label>
+      <label><span>Status</span>
+        <select id="status">
+          <option value="">All</option>
+          <option value="complete">Complete</option>
+          <option value="partial">Partial</option>
+          <option value="none">Not OCR’d</option>
+        </select>
+      </label>
+      <label><span>Text source</span>
+        <select id="source">
+          <option value="">All</option>
+          <option value="vlm_ocr">OCR</option>
+          <option value="pdftotext">PDF text</option>
+          <option value="none">None</option>
+        </select>
+      </label>
+      <label><span>Sort</span>
+        <select id="sort">
+          <option value="coverage">Coverage (high → low)</option>
+          <option value="missing">Most missing pages</option>
+          <option value="title">Title</option>
+          <option value="pages">Page count</option>
+        </select>
+      </label>
+    </section>
+    <div class="legend">
+      <span><i class="sw text"></i> text present</span>
+      <span><i class="sw blank"></i> page processed, blank</span>
+      <span><i class="sw missing"></i> not OCR’d</span>
+      <span class="legend-hint">Click a page number to preview and add it to an eval set.</span>
+    </div>
+    <section id="list" class="list"></section>
+    <nav id="pager" class="pager"></nav>
   </div>
 
-  <section id="list" class="list"></section>
-  <nav id="pager" class="pager"></nav>
+  <section id="evalView" hidden>
+    <div class="eval-set-bar">
+      <label class="eval-set-picker"><span>Eval set</span><select id="evalSetSelect"></select></label>
+      <button id="newSetToggleBtn" type="button" class="btn-ghost">+ New eval set</button>
+    </div>
+    <div id="newSetRow" class="new-set-row" hidden>
+      <input id="newSetName" type="text" maxlength="120" placeholder="New eval set name (e.g. Urdu hadith dense prose)">
+      <input id="newSetDesc" type="text" maxlength="500" placeholder="Description / strategy notes (optional)">
+      <button id="createSetBtn" type="button" class="btn-primary-small">Create</button>
+    </div>
+    <p id="evalStatus" class="eval-status" role="status" aria-live="polite"></p>
+
+    <div id="evalEmptySets" class="empty" hidden>No eval sets yet. Viewing eval sets is public; to create one or edit items, click “Eval admin key” at the top (or when prompted).</div>
+
+    <div id="evalSetMeta" class="eval-set-card" hidden>
+      <div>
+        <h2 id="evalSetName"></h2>
+        <p id="evalSetDesc" class="eval-desc"></p>
+        <p id="evalSetCounts" class="eval-counts"></p>
+      </div>
+      <div class="eval-set-actions">
+        <a id="exportJsonBtn" class="btn-ghost" href="#" download>Export manifest JSON</a>
+        <a id="exportZipBtn" class="btn-ghost" href="#">Download ZIP bundle</a>
+        <button id="importEvalBtn" type="button" class="btn-ghost">Import JSON</button>
+        <input id="importEvalFile" type="file" accept=".json,application/json" hidden>
+        <button id="deleteSetBtn" type="button" class="btn-danger-ghost">Delete set</button>
+      </div>
+    </div>
+
+    <div id="evalToolbar" class="eval-help" hidden>
+      <p>Eval-set viewing and export are public. Creating sets, adding/removing pages and editing reference text require the eval admin key. Exported manifests include inline <code>reference_text</code>; ZIP bundles also contain <code>manifest.json</code>, <code>images/</code> and <code>references/</code>.</p>
+    </div>
+
+    <div id="evalFilterRow" class="controls eval-filters" hidden>
+      <label class="search"><span>Search items</span><input id="evalQ" type="search" placeholder="Title, book id, reference text…"></label>
+      <label><span>Category / stratum</span><select id="evalCatFilter"></select></label>
+      <label><span>Language</span><select id="evalLangFilter"></select></label>
+      <div class="eval-shown"><span id="evalShownCount"></span></div>
+    </div>
+
+    <section id="evalItems" class="eval-items"></section>
+  </section>
 </main>
 
 <div id="pageBackdrop" class="page-backdrop" hidden></div>
@@ -75,16 +124,110 @@
     </div>
     <button id="pageClose" type="button" class="page-close" aria-label="Close page viewer">×</button>
   </div>
+  <div class="page-panel-eval">
+    <button id="pageAddEvalBtn" type="button" class="btn-primary-small">+ Add this page to an eval set</button>
+  </div>
   <div class="page-panel-body">
+    <img id="pageImage" class="page-image-preview" alt="Book page" hidden>
     <iframe id="pageFrame" title="Book page" hidden></iframe>
     <div id="pageNoPdf" class="page-no-pdf" hidden></div>
   </div>
 </aside>
 
+<div id="quickAddModal" class="eval-modal-backdrop" hidden>
+  <div class="eval-modal qa-modal" role="dialog" aria-modal="true" aria-labelledby="qaTitle">
+    <div class="eval-modal-head">
+      <h3 id="qaTitle">Add page to eval set</h3>
+      <button id="qaCancelBtn" type="button" class="page-close" aria-label="Close">×</button>
+    </div>
+    <p id="qaMeta" class="qa-meta"></p>
+    <label class="field-block"><span>Target eval set</span><select id="qaSet"></select></label>
+    <div id="qaNewSetWrap" hidden><label class="field-block"><span>New set name</span><input id="qaNewSetName" type="text" maxlength="120"></label></div>
+    <div class="field-grid">
+      <label class="field-block"><span>Category / stratum</span>
+        <input id="qaCategory" list="qaCategoryList" value="raster_only">
+        <datalist id="qaCategoryList"><option value="raster_only"></option><option value="text_image"></option><option value="dense_prose"></option><option value="two_column"></option><option value="table_index"></option><option value="footnotes"></option><option value="front_matter"></option><option value="general"></option></datalist>
+      </label>
+      <label class="field-block"><span>Work era (time stratum)</span>
+        <select id="qaWorkEra">
+          <option value="early_h1_6">Early (Hijri 1–6)</option>
+          <option value="classical_h7_10">Classical (Hijri 7–10)</option>
+          <option value="later_h11_15">Later (Hijri 11–15)</option>
+          <option value="modern_digital">Modern digital PDF</option>
+          <option value="unclassified" selected>Unclassified era</option>
+        </select>
+      </label>
+      <label class="field-block"><span>Layout</span>
+        <select id="qaLayout">
+          <option value="dense_prose">Dense prose</option>
+          <option value="two_column">Two column</option>
+          <option value="table_index">Table / index</option>
+          <option value="footnotes">Footnotes</option>
+          <option value="front_matter">Front matter</option>
+          <option value="mixed">Mixed layout</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+    </div>
+    <label class="field-block"><span>Notes</span><input id="qaNotes" type="text" maxlength="1000" placeholder="Why include this page? (optional)"></label>
+    <p class="eval-hint">Stored OCR/text for this page will be used as the starting draft reference. Review and correct it in the editor that opens next.</p>
+    <div class="eval-modal-actions">
+      <button id="qaSubmitBtn" type="button" class="btn-primary-small">Add page</button>
+      <span id="qaStatus" class="eval-status"></span>
+    </div>
+  </div>
+</div>
+
+<div id="evalItemModal" class="eval-modal-backdrop" hidden>
+  <div class="eval-modal item-editor" role="dialog" aria-modal="true" aria-labelledby="eiModalTitle">
+    <div class="eval-modal-head">
+      <h3 id="eiModalTitle"></h3>
+      <button id="eiCloseBtn" type="button" class="page-close" aria-label="Close editor">×</button>
+    </div>
+    <div class="ei-grid">
+      <div class="ei-image-col">
+        <img id="eiImage" alt="Eval page image">
+        <p id="eiNoImage" class="eval-hint" hidden>No page image cached yet.</p>
+        <div class="ei-img-actions">
+          <a id="eiFullImage" href="#" target="_blank" rel="noreferrer" class="btn-ghost small">Open full image</a>
+          <button id="eiRefreshImgBtn" type="button" class="btn-ghost small">Render / refresh image</button>
+        </div>
+      </div>
+      <div class="ei-fields-col">
+        <label class="field-block">
+          <span>Reference text (ground truth)</span>
+          <textarea id="eiRefText" rows="14" dir="auto"></textarea>
+        </label>
+        <div class="ei-ref-meta">
+          <label class="field-block"><span>Reference source</span><input id="eiRefSource" type="text" maxlength="80"></label>
+        </div>
+        <div class="field-grid three">
+          <label class="field-block"><span>Language</span><input id="eiLang" type="text" maxlength="12"></label>
+          <label class="field-block"><span>Category / stratum</span><input id="eiCategory" type="text" maxlength="60" list="eiCatList"></label>
+          <label class="field-block"><span>Hijri century (optional)</span><input id="eiCentury" type="number" min="1" max="20"></label>
+        </div>
+        <datalist id="eiCatList"><option value="raster_only"></option><option value="text_image"></option><option value="dense_prose"></option><option value="two_column"></option><option value="table_index"></option><option value="footnotes"></option><option value="front_matter"></option></datalist>
+        <div class="field-grid">
+          <label class="field-block"><span>Work era</span><select id="eiWorkEra"></select></label>
+          <label class="field-block"><span>Layout</span><select id="eiLayout"></select></label>
+        </div>
+        <label class="field-block"><span>Notes</span><textarea id="eiNotes" rows="2" maxlength="4000"></textarea></label>
+        <label class="check-line"><input id="eiInclude" type="checkbox" checked> Include in exported manifest</label>
+      </div>
+    </div>
+    <div class="eval-modal-actions">
+      <button id="eiSaveBtn" type="button" class="btn-primary-small">Save changes</button>
+      <button id="eiReimportBtn" type="button" class="btn-ghost">Re-import stored text</button>
+      <button id="eiCancelBtn" type="button" class="btn-ghost">Close</button>
+      <span id="eiStatus" class="eval-status"></span>
+    </div>
+  </div>
+</div>
+
 <footer>
-  <p>Public OCR-status viewer. Original PDFs remain on alahazratnetwork.org. OCR text is stored in the chat library database.</p>
+  <p>Public OCR-status viewer for AlahazratNetwork at <a href="https://www.alahazratnetwork.org/ocr-viewer/">alahazratnetwork.org/ocr-viewer/</a>. Original PDFs remain on alahazratnetwork.org; eval-set editing requires the admin key.</p>
 </footer>
 
-<script src="ocr.js?v=3"></script>
+<script src="ocr.js?v=6"></script>
 </body>
 </html>
