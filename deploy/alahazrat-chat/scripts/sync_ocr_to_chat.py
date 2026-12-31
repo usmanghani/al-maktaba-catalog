@@ -145,6 +145,7 @@ def sync(book_ids: list[str]) -> None:
             "python3 scripts/apply_ocr_sync.py --dir /home/wp_n7efp3/chat-ocr-sync"
         )
         env = dict(os.environ)
+        env.setdefault("SSH_ASKPASS", "/home/ec2-user/.config/alahazrat-chat/askpass.sh")
         env.setdefault("SSH_ASKPASS_REQUIRE", "force")
         env.setdefault("DISPLAY", ":0")
         r = subprocess.run(
@@ -154,7 +155,7 @@ def sync(book_ids: list[str]) -> None:
         print("sync rc", r.returncode, "pages", n_pages, r.stdout.decode(errors="replace")[-1200:],
               r.stderr.decode(errors="replace")[-500:], flush=True)
         if r.returncode != 0:
-            raise SystemExit(1)
+            raise RuntimeError(f"remote apply_ocr_sync failed rc={r.returncode}")
 
 
 def main() -> int:

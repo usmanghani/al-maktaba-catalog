@@ -1,0 +1,20 @@
+[Unit]
+Description=Sync completed hadith OCR books to alahazratnetwork chat and OCR viewer
+After=network-online.target maktaba-ocr-worker@1.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/data/work/al-maktaba-catalog
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/ec2-user
+Environment=CHAT_OCR_SYNC_INTERVAL=180
+ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/deploy/alahazrat-chat/scripts/sync_ocr_to_chat.py
+Restart=always
+RestartSec=30
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
