@@ -59,6 +59,17 @@ class OcrViewerTextTests(unittest.TestCase):
         self.assertIn("PAGE 2 of 2", out)
         self.assertIn("two", out)
 
+    def test_allocate_normalizes_weights_for_250_each_language(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        from build_stratified_1000 import LANGS, allocate
+
+        got = allocate(1000, [(l, 1.0) for l in LANGS])
+        self.assertEqual(got, {"ur": 250, "ar": 250, "hi": 250, "en": 250})
+        self.assertEqual(sum(got.values()), 1000)
+        custom = allocate(100, [("a", 5), ("b", 3), ("c", 2)])
+        self.assertEqual(sum(custom.values()), 100)
+
 
 if __name__ == "__main__":
     unittest.main()

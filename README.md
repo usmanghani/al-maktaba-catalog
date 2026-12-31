@@ -200,14 +200,18 @@ components run as enabled systemd services (`deploy/`):
   transcribed by Opus 5.6 (`eval/ocr_stratified/`): mean CER fell 0.3095 → 0.1564 (−49.5%), mean
   WER 0.3724 → 0.2294, failed pages 2 → 0. OpenRouter spend for teacher labeling was $0 (uses the
   harness Anthropic OAuth login via `scripts/teacher_opus_eval.py`).
-  Production strip settings (measured ~39 pages/min, ~$0.00107/page on recovery):
-  - `MAKTABA_OCR_PROVIDER=DeepInfra` pins the fp8 DeepInfra endpoint first (fallbacks enabled);
-    avoids fp4 endpoints that loop on Arabic/Urdu. Retries vary their text payload to avoid
-    cache-pinned provider stickiness.
-  - Per-strip output is capped at 2,048 tokens (the task-level `max_tokens` remains 16,384); a
-    truncated strip's non-repetitive text is salvaged (`_looks_repetitive` guard).
-  - `[BLANK]` and `[UNREADABLE]` strips are omitted; one failing strip no longer discards the
-    other strips' text (page fails only if every strip fails).
+  Production OCR worker model (switched after 48-page held-out eval):
+  - `maktaba-ocr-worker@` runs **`google/gemini-3.8-flash` whole-page** (`--strips 1`,
+    `--reasoning-effort low`, `--max-tokens 16384`). Gemini rejects `reasoning_effort="none"` with HTTP 400
+    (`Reasoning is mandatory`); `"low"` yields 0 reasoning tokens. `MAKTABA_OCR_PROVIDER` is unset so
+    requests are not pinned to DeepInfra. On the 48-page Opus set, Gemini 3.8 Flash whole-page scored
+    mean CER 0.0378 / WER 0.0897 / 0 failed pages vs DeepSeek 1017 4-strip 0.1711 / 0.2435 ($0.00313/page vs $0.00065).
+  - DeepSeek strip fallback recipe (`--strips 4 --reasoning-effort none --model deepseek/deepseek-v4.1-flash-1017`,
+    `MAKTABA_OCR_PROVIDER=DeepInfra`): per-strip output capped at 2,048 tokens, non-repetitive truncated
+    text salvaged (`_looks_repetitive`), `[BLANK]`/`[UNREADABLE]` strips omitted without failing other strips.
+  - `payload.incremental=True` OCR saves `library_pages` per missing-only sub-batch and skips
+    already non-empty pages on retry, uploading to S3 once per task. The worker pauses at
+    `MAKTABA_OCR_MIN_CREDITS` (default $0.50) so OCR never drains the shared chat key to zero.
   - `payload.incremental=True` OCR saves `library_pages` per missing-only sub-batch and skips
     already non-empty pages on retry, uploading to S3 once per task. The worker pauses at
     `MAKTABA_OCR_MIN_CREDITS` (default $0.50) so OCR never drains the shared chat key to zero.

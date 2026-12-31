@@ -51,11 +51,12 @@ def page_in_role(rng: random.Random, page_count: int, role: str) -> int:
 
 
 def allocate(total: int, weights) -> dict:
-    raw = {k: total * w for k, w in weights}
+    wsum = sum(w for _, w in weights) or 1.0
+    raw = {k: total * (w / wsum) for k, w in weights}
     alloc = {k: int(v) for k, v in raw.items()}
     rem = total - sum(alloc.values())
     order = sorted(weights, key=lambda kv: raw[kv[0]] - alloc[kv[0]], reverse=True)
-    for i in range(rem):
+    for i in range(max(0, rem)):
         alloc[order[i % len(order)][0]] += 1
     return alloc
 
@@ -129,9 +130,13 @@ def main() -> int:
     manifest_path = out / "manifest.json"
     if manifest_path.is_file():
         existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if len(existing.get("pages", [])) >= args.target and all((out / p["image"]).is_file() for p in existing["pages"]):
-            print(f"manifest already complete with {len(existing['pages'])} pages", flush=True)
+        by_lang_ex = Counter(p["lang"] for p in existing.get("pages", []))
+        target_each = args.target // len(LANGS)
+        balanced = len(existing.get("pages", [])) == args.target and all(by_lang_ex.get(l) == target_each for l in LANGS)
+        if balanced and all((out / p["image"]).is_file() for p in existing["pages"]):
+            print(f"balanced manifest already complete with {len(existing['pages'])} pages: {dict(by_lang_ex)}", flush=True)
             return 0
+        print("existing manifest is unbalanced or incomplete — regenerating balanced manifest (reusing matching cached images)", flush=True)
 
     rng = random.Random(args.seed)
     lib_db = Path(os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite"))
@@ -334,14 +339,24 @@ def main() -> int:
         "references_s3_prefix": "s3://usmanghani-agentfs/eval/ocr_stratified_1000/references/",
         "pages": pages,
     }
+    keep_images = {p["image"] for p in pages}
+    unused_dir = out / "_unused_images"
+    for f in images_dir.glob("*.jpg"):
+        if f"images/{f.name}" not in keep_images:
+            unused_dir.mkdir(exist_ok=True)
+            shutil.move(str(f), str(unused_dir / f.name))
+
     write_json_atomic(manifest_path, manifest)
     by_lang = Counter(p["lang"] for p in pages)
     print(json.dumps({
         "manifest": str(manifest_path), "pages": len(pages),
         "distinct_books": len({p["book_id"] for p in pages}), "by_lang": dict(by_lang),
     }, indent=2), flush=True)
-    return 0 if len(pages) >= int(args.target * 0.97) else 1
+    rc = 0 if (len(pages) == args.target and all(by_lang.get(l) == args.target // len(LANGS) for l in LANGS)) else 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(rc)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
