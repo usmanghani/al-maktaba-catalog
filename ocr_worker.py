@@ -210,7 +210,7 @@ def process_ocr_task(
                 max_dim=args.page_max_dim, workers=args.page_concurrency,
                 model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
                 max_tokens=args.max_tokens, first_page=page_start, last_page=page_end,
-                reasoning_effort=args.reasoning_effort or None,
+                reasoning_effort=getattr(args, "reasoning_effort", None) or None,
             )
             actual_page_nos = list(range(page_start, page_start + len(results)))
         else:
@@ -218,7 +218,7 @@ def process_ocr_task(
                 pdf_path, pages_dir, max_pages=args.max_pages, dpi=args.page_dpi,
                 max_dim=args.page_max_dim, workers=args.page_concurrency,
                 model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
-                max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort or None,
+                max_tokens=args.max_tokens, reasoning_effort=getattr(args, "reasoning_effort", None) or None,
             )
             actual_page_nos = list(range(1, len(results) + 1))
             page_start = 1
