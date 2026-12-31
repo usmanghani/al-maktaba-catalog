@@ -170,6 +170,7 @@ def _next_task(
     source_limits: Dict[str, int],
     allowed_types: Optional[List[str]],
     same_type_source_limit: bool,
+    min_priority: Optional[int] = None,
 ) -> Optional[sqlite3.Row]:
     """The task to lease next: highest priority whose source has a free slot."""
     kind = "COALESCE(task_type,'book')" if same_type_source_limit else "''"
@@ -184,6 +185,9 @@ def _next_task(
     if allowed_types:
         where += f" AND COALESCE(task_type,'book') IN ({','.join('?' for _ in allowed_types)})"
         params += allowed_types
+    if min_priority is not None:
+        where += " AND priority >= ?"
+        params.append(min_priority)
     return con.execute(
         "SELECT id, lang, book_id, source, fann, priority, task_type, payload, attempts, max_attempts "
         f"FROM tasks INDEXED BY idx_tasks_ready WHERE {where} ORDER BY priority DESC, id LIMIT 1", params,
@@ -199,10 +203,11 @@ def claim_task(
     source_limits: Optional[Dict[str, int]] = None,
     allowed_types: Optional[List[str]] = None,
     same_type_source_limit: bool = False,
+    min_priority: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """Atomically lease one queued task, respecting per-source concurrency."""
     now = time.time() if now is None else now
-    wanted = (now, max_per_source, source_limits or {}, allowed_types, same_type_source_limit)
+    wanted = (now, max_per_source, source_limits or {}, allowed_types, same_type_source_limit, min_priority)
     # Idle workers poll every second: look first, and take the write lock only when there is work.
     expired = con.execute("SELECT 1 FROM tasks WHERE status='leased' AND lease_until <= ? LIMIT 1", (now,)).fetchone()
     if expired is None and _next_task(con, *wanted) is None:

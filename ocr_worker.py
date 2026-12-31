@@ -601,6 +601,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--page-max-dim", type=int, default=1400)
     parser.add_argument("--page-concurrency", type=int, default=2)
     parser.add_argument("--max-per-source", type=int, default=2)
+    parser.add_argument("--min-priority", type=int, default=int(os.environ.get("MAKTABA_OCR_MIN_PRIORITY", "0") or 0))
     parser.add_argument("--max-tokens", type=int, default=16384)
     parser.add_argument("--reasoning-effort", default=os.environ.get("MAKTABA_OCR_REASONING_EFFORT", "none"))
     parser.add_argument("--strips", type=int, default=int(os.environ.get("MAKTABA_OCR_STRIPS", "1")))
@@ -699,6 +700,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 task = claim_task(
                     qcon, WORKER_ID, args.lease_seconds, max_per_source=args.max_per_source,
                     allowed_types=["ocr"], same_type_source_limit=True,
+                    min_priority=args.min_priority or None,
                 )
             except sqlite3.OperationalError as exc:
                 try:

@@ -180,5 +180,30 @@ class QueueTests(unittest.TestCase):
         self.assertIsNotNone(connect_queue(self.db))
 
 
+class MinPriorityClaimTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="maktaba-queue-minprio-"))
+        self.con = init_queue(self.tmp / "queue.sqlite")
+
+    def tearDown(self):
+        self.con.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_min_priority_excludes_lower_priority_tasks(self):
+        enqueue_tasks(self.con, [
+            {"lang": "ar", "book_id": "low", "task_type": "ocr", "priority": 100, "source": "s"},
+            {"lang": "ar", "book_id": "high", "task_type": "ocr", "priority": 9500, "source": "s"},
+        ])
+        t1 = claim_task(self.con, "w1", min_priority=9000, allowed_types=["ocr"])
+        self.assertIsNotNone(t1)
+        self.assertEqual(t1["book_id"], "high")
+        complete_task(self.con, t1["id"], "w1", "done", "ok")
+        # Only the low-priority task remains; min_priority=9000 must not claim it.
+        self.assertIsNone(claim_task(self.con, "w1", min_priority=9000, allowed_types=["ocr"]))
+        t2 = claim_task(self.con, "w1")
+        self.assertIsNotNone(t2)
+        self.assertEqual(t2["book_id"], "low")
+
+
 if __name__ == "__main__":
     unittest.main()
