@@ -185,6 +185,35 @@ class PageParserTests(unittest.TestCase):
         self.assertEqual(body["reasoning_effort"], "none")
         self.assertEqual(body["max_tokens"], 16384)
 
+    def test_retry_request_payload_varies_to_break_cache_pinning(self):
+        import json
+        seen = []
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                finish = "length" if len(seen) == 1 else "stop"
+                content = "" if finish == "length" else "clean page transcription"
+                return json.dumps({"choices": [{"finish_reason": finish, "message": {"content": content}}]}).encode()
+
+        def _open(req, timeout=None):
+            body = json.loads(req.data.decode("utf-8"))
+            seen.append(body["messages"][1]["content"][0]["text"])
+            return _Resp()
+
+        with mock.patch.dict(os.environ, {"MAKTABA_OCR_PROVIDER": "DeepInfra"}, clear=False), \
+                mock.patch("urllib.request.urlopen", side_effect=_open):
+            out = parse_image(self.img, model="test-model", backend="openrouter", max_attempts=2, retry_on_length=True)
+        self.assertEqual(out["text"], "clean page transcription")
+        self.assertEqual(len(seen), 2)
+        self.assertNotEqual(seen[0], seen[1])
+        self.assertIn("[retry 2-", seen[1])
+
     def test_missing_openrouter_key_is_reported(self):
         with mock.patch.dict(os.environ, {"MAKTABA_OCR_KEY_FILE": str(self.tmp / "missing.key"),
                                           "MAKTABA_OCR_BACKEND": "openrouter"}, clear=False):

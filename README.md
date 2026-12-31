@@ -200,6 +200,17 @@ components run as enabled systemd services (`deploy/`):
   transcribed by Opus 5.6 (`eval/ocr_stratified/`): mean CER fell 0.3095 → 0.1564 (−49.5%), mean
   WER 0.3724 → 0.2294, failed pages 2 → 0. OpenRouter spend for teacher labeling was $0 (uses the
   harness Anthropic OAuth login via `scripts/teacher_opus_eval.py`).
+  Production strip settings (measured ~39 pages/min, ~$0.00107/page on recovery):
+  - `MAKTABA_OCR_PROVIDER=DeepInfra` pins the fp8 DeepInfra endpoint first (fallbacks enabled);
+    avoids fp4 endpoints that loop on Arabic/Urdu. Retries vary their text payload to avoid
+    cache-pinned provider stickiness.
+  - Per-strip output is capped at 2,048 tokens (the task-level `max_tokens` remains 16,384); a
+    truncated strip's non-repetitive text is salvaged (`_looks_repetitive` guard).
+  - `[BLANK]` and `[UNREADABLE]` strips are omitted; one failing strip no longer discards the
+    other strips' text (page fails only if every strip fails).
+  - `payload.incremental=True` OCR saves `library_pages` per missing-only sub-batch and skips
+    already non-empty pages on retry, uploading to S3 once per task. The worker pauses at
+    `MAKTABA_OCR_MIN_CREDITS` (default $0.50) so OCR never drains the shared chat key to zero.
 - Copyability eval set + benchmark: `eval/ocr_copyability/` (7 real pages across
   `text_image` and `raster_only` books with page JPEGs, stored references and S3/PDF
   manifest refs) and `benchmark_copyability.py`. It checks PDFium (Chrome) and optional

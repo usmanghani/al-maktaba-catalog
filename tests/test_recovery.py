@@ -373,5 +373,93 @@ class ChunkedOcrTests(unittest.TestCase):
             qcon.close(); cat_con.close(); lib_con.close(); tmp.cleanup()
 
 
+    def test_incremental_chunk_saves_partial_and_skips_nonempty(self):
+        tmp, root, qcon, cat_con, lib_con = make_temp_recovery_env()
+        try:
+            add_book(cat_con, "ur", "book-inc", pdf="https://example.com/inc.pdf")
+            lib_con.execute(
+                "INSERT INTO library_pages (lang, book_id, page_no, text) VALUES ('ur','book-inc',2,'already done page two')"
+            )
+            lib_con.commit()
+            args = argparse.Namespace(
+                max_mb=80.0, max_pages=0, page_dpi=150, page_max_dim=1400,
+                page_concurrency=1, model="test-model", backend="openrouter", base_url="",
+                max_tokens=512, min_text_chars=5, bucket="b", profile="p",
+            )
+            work_root = root / "work-inc"
+            work_root.mkdir()
+            task = {
+                "id": 11, "lang": "ur", "book_id": "__ocr__:book-inc__recover_1-6", "source": "test",
+                "priority": 9500, "payload": json.dumps({
+                    "catalog_book_id": "book-inc", "lang": "ur",
+                    "page_start": 1, "page_chunk": 6, "incremental": True, "chain": False,
+                }),
+            }
+
+            def fake_download(url, dest, max_bytes):
+                dest.write_bytes(b"%PDF-1.4 fake")
+                return True, "pdf", 11, "sha"
+
+            def partial_parse(pdf_path, pages_dir, **kwargs):
+                pages_dir = Path(pages_dir)
+                pages_dir.mkdir(parents=True, exist_ok=True)
+                first, last = kwargs.get("first_page") or 1, kwargs.get("last_page") or 1
+                out = []
+                for pno in range(first, last + 1):
+                    img = pages_dir / f"p{pno}.jpg"
+                    img.write_bytes(b"jpg")
+                    if pno == 4:
+                        out.append({"text": "", "error": "truncated", "model": "m", "image": str(img)})
+                    else:
+                        out.append({"text": f"recovered text {pno}", "model": "m", "backend": "openrouter", "image": str(img)})
+                return out
+
+            patches = (
+                mock.patch("ingest_library.download_url", side_effect=fake_download),
+                mock.patch.object(ocr_worker, "pdf_page_count", return_value=6),
+                mock.patch.object(ocr_worker, "aws_upload", return_value=None),
+                mock.patch.object(ocr_worker, "sync_pages_to_s3", return_value=None),
+            )
+            for p in patches:
+                p.start()
+            try:
+                with mock.patch.object(ocr_worker, "parse_pdf", side_effect=partial_parse):
+                    with self.assertRaisesRegex(RuntimeError, "partial_saved"):
+                        ocr_worker.process_ocr_task(task, cat_con, lib_con, args, work_root, qcon=qcon)
+
+                rows = dict(lib_con.execute("SELECT page_no, text FROM library_pages WHERE book_id='book-inc'").fetchall())
+                self.assertNotIn(4, rows)
+                self.assertEqual(rows[2], "already done page two")
+                for p in (1, 3, 5, 6):
+                    self.assertEqual(rows[p], f"recovered text {p}")
+
+                calls = []
+
+                def second_parse(pdf_path, pages_dir, **kwargs):
+                    calls.append((kwargs.get("first_page"), kwargs.get("last_page")))
+                    return [
+                        {"text": f"recovered text {p}", "model": "m", "backend": "openrouter", "image": str(_mkimg(pages_dir, p))}
+                        for p in range(kwargs["first_page"], kwargs["last_page"] + 1)
+                    ]
+
+                def _mkimg(d, p):
+                    path = Path(d) / f"p{p}.jpg"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"jpg")
+                    return path
+
+                with mock.patch.object(ocr_worker, "parse_pdf", side_effect=second_parse):
+                    res = ocr_worker.process_ocr_task(task, cat_con, lib_con, args, work_root, qcon=qcon)
+                self.assertTrue(res.startswith("ingested:ocr_chunk:1-6/6:"), res)
+                self.assertEqual(calls, [(4, 4)])
+                nxt = qcon.execute("SELECT COUNT(*) FROM tasks WHERE task_type='ocr'").fetchone()[0]
+                self.assertEqual(nxt, 0)
+            finally:
+                for p in patches:
+                    p.stop()
+        finally:
+            qcon.close(); cat_con.close(); lib_con.close(); tmp.cleanup()
+
+
 if __name__ == "__main__":
     unittest.main()

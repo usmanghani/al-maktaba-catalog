@@ -119,6 +119,8 @@ def parse_image(
     max_attempts: int = 3,
     reasoning_effort: Optional[str] = None,
     system_prompt: Optional[str] = None,
+    retry_on_length: bool = False,
+    provider: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Send one page image to the configured VLM and return the transcription."""
     image_path = Path(image_path)
@@ -147,17 +149,28 @@ def parse_image(
     }
     if reasoning_effort:
         body["reasoning_effort"] = str(reasoning_effort)
+    prov = provider or os.environ.get("MAKTABA_OCR_PROVIDER") or ""
+    if prov and cfg["backend"] == "openrouter":
+        body["provider"] = {"order": [p.strip() for p in prov.split(",") if p.strip()], "allow_fallbacks": True}
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if cfg["api_key"]:
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     if cfg["backend"] == "openrouter":
         headers["HTTP-Referer"] = "https://github.com/usmanghani/al-maktaba-catalog"
         headers["X-Title"] = "Al-Maktaba Catalog OCR"
-    data = json.dumps(body, ensure_ascii=False).encode("utf-8")
     last_error = ""
     for attempt in range(1, max_attempts + 1):
         t0 = time.time()
         try:
+            if attempt > 1:
+                # Vary the payload on retries so OpenRouter's cache-aware routing
+                # does not pin the retry to the same repetition-looping provider.
+                content = body["messages"][1]["content"]
+                for part in content:
+                    if part.get("type") == "text":
+                        part["text"] = part["text"].split("\n[retry ")[0] + f"\n[retry {attempt}-{int(time.time())}]"
+                        break
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
             req = urllib.request.Request(cfg["url"], data=data, headers=headers, method="POST")
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read()
@@ -171,8 +184,19 @@ def parse_image(
             text = _clean_response_text(message.get("content"))
             finish_reason = choices[0].get("finish_reason")
             if finish_reason == "length":
-                # Reasoning models can burn the whole max_tokens budget before
-                # emitting transcription; never silently ingest empty pages.
+                # Salvage real text when the model emitted plenty of non-repetitive
+                # transcription before hitting the cap; reject pure repetition loops.
+                if text and len(text) >= 60 and not _looks_repetitive(text):
+                    return {
+                        "text": text,
+                        "model": cfg["model"],
+                        "backend": cfg["backend"],
+                        "usage": (parsed.get("usage") or {}),
+                        "finish_reason": "length_salvaged",
+                        "latency_s": round(time.time() - t0, 3),
+                        "partial": True,
+                        "image": str(image_path),
+                    }
                 raise OcrRequestError(
                     f"OCR response truncated (finish_reason=length, max_tokens={int(max_tokens)})"
                 )
@@ -199,7 +223,9 @@ def parse_image(
                 raise OcrRequestError(last_error) from exc
         except OcrRequestError as exc:
             last_error = str(exc)
-            if last_error.startswith("OCR response truncated") or last_error.startswith("OCR provider returned empty"):
+            if last_error.startswith("OCR provider returned empty"):
+                break
+            if last_error.startswith("OCR response truncated") and not (retry_on_length and attempt < max_attempts):
                 break
         except Exception as exc:
             last_error = f"{type(exc).__name__}: {exc}"
@@ -343,6 +369,22 @@ def _clean_strip_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
+def _looks_repetitive(text: str) -> bool:
+    """Detect degenerate output where one phrase or line repeats over and over."""
+    s = (text or "").strip()
+    if len(s) < 120:
+        return False
+    tail = s[-600:]
+    for n in (16, 24, 32):
+        unit = tail[-n:]
+        if unit.strip() and tail.count(unit) >= 6:
+            return True
+    lines = [ln.strip() for ln in s.splitlines() if len(ln.strip()) >= 12]
+    if len(lines) >= 6 and len(set(lines)) <= len(lines) // 3:
+        return True
+    return False
+
+
 def parse_page_strips(
     image_path: str | Path,
     strips: int = 4,
@@ -352,15 +394,14 @@ def parse_page_strips(
     backend: Optional[str] = None,
     base_url: Optional[str] = None,
     max_tokens: int = 16384,
-    timeout: float = 120.0,
+    timeout: float = 60.0,
     max_attempts: int = 2,
     reasoning_effort: Optional[str] = "none",
     system_prompt: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Transcribe a page via horizontal strips.
 
-    Blank strips are omitted. Unreadable strips fail the page loudly rather than
-    silently dropping content.
+    Blank and [UNREADABLE] strips are omitted from the joined page text.
     """
     import tempfile
 
@@ -369,17 +410,30 @@ def parse_page_strips(
     with tempfile.TemporaryDirectory(prefix="ocr-strips-") as td:
         paths = make_strips(image_path, td, strips=strips, scale=scale)
 
+        # A single strip of a page never needs 16k output tokens (~15 lines is <=2k);
+        # bounding per-strip output prevents runaway loops from burning 16k tokens.
+        strip_max_tokens = min(max(256, int(max_tokens)), 2048)
+
         def run_one(p: Path):
-            return parse_image(
-                p, model=model, backend=backend, base_url=base_url, max_tokens=max_tokens,
-                timeout=timeout, max_attempts=max_attempts, reasoning_effort=reasoning_effort,
-                system_prompt=system_prompt or STRIP_OCR_SYSTEM_PROMPT,
-            )
+            try:
+                return parse_image(
+                    p, model=model, backend=backend, base_url=base_url, max_tokens=strip_max_tokens,
+                    timeout=timeout, max_attempts=max_attempts, reasoning_effort=reasoning_effort,
+                    system_prompt=system_prompt or STRIP_OCR_SYSTEM_PROMPT, retry_on_length=True,
+                )
+            except Exception as exc:
+                return {"text": "", "error": f"{type(exc).__name__}: {exc}", "model": model or "", "usage": {}}
 
         with ThreadPoolExecutor(max_workers=min(4, max(1, strips))) as pool:
             results = list(pool.map(run_one, paths))
 
+    errors = [r for r in results if r.get("error")]
+    if results and len(errors) == len(results):
+        raise OcrRequestError(f"all {len(results)} strips failed: {errors[0]['error'][:160]}")
+
     texts: List[str] = []
+    failed_strips = len(errors)
+    unreadable = 0
     tot_prompt = 0
     tot_completion = 0
     tot_cost = 0.0
@@ -391,8 +445,12 @@ def parse_page_strips(
         tot_completion += int(u.get("completion_tokens") or 0)
         tot_cost += float(u.get("cost") or 0.0)
         t = (r.get("text") or "").strip()
+        # A single sparse/margin strip can be labelled [UNREADABLE] by the model;
+        # omit it from the page text (as in the validated pilot recipe) instead of
+        # discarding the other strips' text and failing the page.
         if t.upper() == "[UNREADABLE]":
-            raise OcrRequestError(f"OCR strip returned UNREADABLE for {image_path.name}")
+            unreadable += 1
+            continue
         if t and t.upper() != "[BLANK]":
             texts.append(_clean_strip_text(t))
     return {
@@ -404,6 +462,8 @@ def parse_page_strips(
         "latency_s": round(time.time() - t0, 3),
         "attempts": 1,
         "strips": strips,
+        "unreadable_strips": unreadable,
+        "failed_strips": failed_strips,
         "image": str(image_path),
     }
 
@@ -424,6 +484,7 @@ def parse_pdf(
     reasoning_effort: Optional[str] = None,
     strips: int = 1,
     strip_scale: float = 2.0,
+    allow_partial: bool = False,
 ) -> List[Dict[str, Any]]:
     pages = rasterize_pdf(
         pdf_path, pages_dir, dpi=dpi, max_dim=max_dim, max_pages=max_pages,
@@ -433,17 +494,22 @@ def parse_pdf(
     results: List[Dict[str, Any]] = [{} for _ in pages]
 
     def work(idx: int, page_path: Path) -> None:
-        if int(strips or 1) > 1:
-            res = parse_page_strips(
-                page_path, strips=int(strips), scale=float(strip_scale), model=model, backend=backend,
-                base_url=base_url, max_tokens=max_tokens,
-                reasoning_effort=reasoning_effort if reasoning_effort is not None else "none",
-            )
-        else:
-            res = parse_image(
-                page_path, model=model, backend=backend, base_url=base_url, max_tokens=max_tokens,
-                reasoning_effort=reasoning_effort,
-            )
+        try:
+            if int(strips or 1) > 1:
+                res = parse_page_strips(
+                    page_path, strips=int(strips), scale=float(strip_scale), model=model, backend=backend,
+                    base_url=base_url, max_tokens=max_tokens,
+                    reasoning_effort=reasoning_effort if reasoning_effort is not None else "none",
+                )
+            else:
+                res = parse_image(
+                    page_path, model=model, backend=backend, base_url=base_url, max_tokens=max_tokens,
+                    reasoning_effort=reasoning_effort,
+                )
+        except Exception as exc:
+            if not allow_partial:
+                raise
+            res = {"text": "", "error": f"{type(exc).__name__}: {exc}", "model": model or "", "backend": backend or "openrouter"}
         res["page"] = idx
         res["image"] = str(page_path)
         results[idx - 1] = res

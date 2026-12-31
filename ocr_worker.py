@@ -125,6 +125,209 @@ def sync_pages_to_s3(profile: str, bucket: str, local_dir: Path, prefix: str) ->
         raise RuntimeError(f"aws s3 sync failed: {proc.stderr[:400]}")
 
 
+def _process_incremental_chunk(
+    task: Dict[str, Any],
+    payload: Dict[str, Any],
+    lib_con: sqlite3.Connection,
+    qcon: Optional[sqlite3.Connection],
+    cand: Dict[str, Any],
+    catalog_book_id: str,
+    lang: str,
+    book_id: str,
+    fann: str,
+    pdf_path: Path,
+    pdf_size: int,
+    sha: str,
+    resolved_pdf_url: str,
+    total_pages: int,
+    page_start: int,
+    page_end: int,
+    args: argparse.Namespace,
+    tmpdir: Path,
+) -> str:
+    """Process a chunk in small contiguous missing sub-ranges, saving each immediately.
+
+    Already non-empty pages in ``library_pages`` are never re-OCR'd. Successful pages
+    are persisted even if sibling pages fail, so a task retry only pays for pages
+    that are still missing.
+    """
+    done_pages = {
+        int(r[0]) for r in lib_con.execute(
+            "SELECT page_no FROM library_pages WHERE lang=? AND book_id=? AND page_no BETWEEN ? AND ? AND length(trim(text))>0",
+            (lang, book_id, page_start, page_end),
+        ).fetchall()
+    }
+    todo = [p for p in range(page_start, page_end + 1) if p not in done_pages]
+    runs: List[tuple] = []
+    for p in todo:
+        if runs and p == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], p)
+        else:
+            runs.append((p, p))
+    subranges: List[tuple] = []
+    for s, e in runs:
+        x = s
+        while x <= e:
+            subranges.append((x, min(e, x + 3)))
+            x += 4
+
+    slug = slug_for(lang, book_id)
+    prefix = f"library/{lang}/{fann}/{slug}"
+    original_key = f"{prefix}/book.pdf"
+    text_key = f"{prefix}/content.txt"
+    meta_key = f"{prefix}/metadata.json"
+    now0 = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ocr_model = args.model or ""
+    saved_pages = 0
+    saved_chars = 0
+    failed_pages: List[int] = []
+    all_pages_out = tmpdir / "pages_out_all"
+    all_pages_out.mkdir(parents=True, exist_ok=True)
+
+    for s, e in subranges:
+        try:
+            res_list = parse_pdf(
+                pdf_path, tmpdir / f"pages_{s}", max_pages=e - s + 1, dpi=args.page_dpi,
+                max_dim=args.page_max_dim, workers=args.page_concurrency,
+                model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
+                max_tokens=args.max_tokens, first_page=s, last_page=e,
+                reasoning_effort=getattr(args, "reasoning_effort", None) or None,
+                strips=getattr(args, "strips", 1) or 1, strip_scale=getattr(args, "strip_scale", 2.0) or 2.0,
+                allow_partial=True,
+            )
+            sub_nos = list(range(s, s + len(res_list)))
+            ok_pairs = []
+            batch_failed = []
+            for pno, r in zip(sub_nos, res_list):
+                if r.get("error"):
+                    batch_failed.append(pno)
+                    continue
+                t = normalize_text(r.get("text") or "")
+                if t.strip().upper() in ("[BLANK]", "[UNREADABLE]"):
+                    t = ""
+                ok_pairs.append((pno, t, r))
+                if r.get("model"):
+                    ocr_model = r["model"]
+            failed_pages.extend(batch_failed)
+            if batch_failed:
+                err_samples = [f"{pno}:{str(r.get('error') or '')[:140]}" for pno, r in zip(sub_nos, res_list) if r.get("error")][:2]
+                log(f"PAGE_ERRORS range={s}-{e} failed={batch_failed} samples={err_samples}")
+            if not ok_pairs:
+                lib_con.rollback()
+                continue
+
+            for pno, _t, r in ok_pairs:
+                ip = Path(r.get("image") or "")
+                if ip.is_file():
+                    ip.replace(all_pages_out / f"page-{pno:04d}.jpg")
+
+            lib_con.executemany(
+                "INSERT OR REPLACE INTO library_pages (lang, book_id, page_no, text) VALUES (?, ?, ?, ?)",
+                [(lang, book_id, pno, t) for pno, t, _ in ok_pairs],
+            )
+            rows = lib_con.execute(
+                "SELECT page_no, text FROM library_pages WHERE lang=? AND book_id=? ORDER BY page_no",
+                (lang, book_id),
+            ).fetchall()
+            merged = {int(rw[0]): str(rw[1] or "") for rw in rows}
+            ordered_texts = [merged[p] for p in sorted(merged)]
+            text = "\n\n\f\n\n".join(ordered_texts)
+            text_chars_total = sum(len(t) for t in ordered_texts)
+
+            content_path = tmpdir / f"content_{s}.txt"
+            content_path.write_text(text, encoding="utf-8")
+            now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            metadata = {
+                "lang": lang, "book_id": book_id, "title": cand.get("title", ""),
+                "author": cand.get("author", ""), "fann": fann, "maslak": cand.get("maslak", ""),
+                "century": cand.get("century"), "downloads": cand.get("downloads", 0),
+                "year": cand.get("year", ""), "source": cand.get("source", ""),
+                "source_page": cand.get("page", "") or "", "source_pdf": cand.get("pdf", "") or resolved_pdf_url,
+                "s3_prefix": prefix, "original_key": original_key, "original_size": pdf_size,
+                "original_sha256": sha, "text_key": text_key, "text_chars": text_chars_total,
+                "page_count": total_pages, "content_source": "vlm_ocr",
+                "ocr_backend": ok_pairs[0][2].get("backend") or args.backend or "",
+                "ocr_model": ocr_model, "page_images_prefix": f"{prefix}/pages/",
+                "ingested_at": now, "page_aligned": 1,
+                "attribution": "Al-Maktaba al-Basiqa — https://github.com/abuameerkhusraw/al-maktaba-al-basiqa",
+            }
+            meta_path = tmpdir / "metadata.json"
+            meta_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=1), encoding="utf-8")
+
+            lib_con.execute("DELETE FROM library WHERE lang = ? AND book_id = ?", (lang, book_id))
+            lib_con.execute(
+                "INSERT INTO library (lang, book_id, title, author, fann, maslak, century, s3_prefix, "
+                "original_key, original_size, original_sha256, text_key, text_chars, page_count, "
+                "content_source, source, source_page, source_pdf, ingested_at, page_aligned) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                (
+                    lang, book_id, cand.get("title", ""), cand.get("author", ""), fann,
+                    cand.get("maslak", ""), cand.get("century"), prefix, original_key, pdf_size, sha,
+                    text_key, text_chars_total, total_pages, "vlm_ocr", cand.get("source", ""),
+                    cand.get("page", "") or "", cand.get("pdf", "") or resolved_pdf_url, now,
+                ),
+            )
+            lib_con.execute(
+                "INSERT OR REPLACE INTO ocr_chunks "
+                "(lang, book_id, page_start, page_end, total_pages, model, ingested_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (lang, book_id, min(p for p, _, _ in ok_pairs), max(p for p, _, _ in ok_pairs), total_pages, ocr_model, now),
+            )
+            lib_con.commit()
+            saved_pages += len(ok_pairs)
+            saved_chars += sum(len(t) for _p, t, _ in ok_pairs)
+        except Exception as exc:
+            lib_con.rollback()
+            log(f"INCREMENTAL_SUBBATCH_FAIL pages={s}-{e}: {type(exc).__name__}: {str(exc)[:200]}")
+            failed_pages.extend(p for p in range(s, e + 1) if p not in failed_pages)
+
+    # Upload to S3 once per task rather than per sub-batch (AWS CLI startup dominates
+    # small uploads); SQLite rows are already committed incrementally above.
+    if saved_pages > 0:
+        try:
+            content_path = tmpdir / "content_final.txt"
+            content_path.write_text(
+                "\n\n\f\n\n".join(
+                    str(r[0] or "") for r in lib_con.execute(
+                        "SELECT text FROM library_pages WHERE lang=? AND book_id=? ORDER BY page_no", (lang, book_id)
+                    ).fetchall()
+                ),
+                encoding="utf-8",
+            )
+            aws_upload(args.profile, args.bucket, text_key, content_path, "text/plain; charset=utf-8")
+            aws_upload(args.profile, args.bucket, meta_key, tmpdir / "metadata.json", "application/json")
+            if any(all_pages_out.iterdir()):
+                sync_pages_to_s3(args.profile, args.bucket, all_pages_out, prefix)
+        except Exception as exc:
+            log(f"S3_BATCH_UPLOAD_WARN book={book_id}: {type(exc).__name__}: {str(exc)[:160]}")
+
+    if saved_pages > 0 and qcon is not None:
+        try:
+            enqueue_index_task(qcon, lang, book_id, reason="ocr_incremental")
+        except Exception as exc:
+            log(f"INDEX_ENQUEUE error: {type(exc).__name__}: {exc}")
+
+    if payload.get("chain", False) and qcon is not None and page_end < total_pages:
+        next_payload = dict(payload)
+        next_payload["page_start"] = page_end + 1
+        enqueue_tasks(qcon, [{
+            "lang": lang, "book_id": f"__ocr__:{catalog_book_id}__p{page_end + 1}",
+            "source": task.get("source") or cand.get("source") or "", "fann": fann,
+            "priority": int(task.get("priority") or 0), "task_type": "ocr",
+            "payload": next_payload, "max_attempts": 3,
+        }])
+
+    if failed_pages:
+        raise RuntimeError(
+            f"partial_saved:{saved_pages}p_new,{saved_chars}c; "
+            f"failed_pages={len(set(failed_pages))} in {page_start}-{page_end}"
+        )
+    return (
+        f"ingested:ocr_chunk:{page_start}-{page_end}/{total_pages}:"
+        f"{saved_pages}p_new,{saved_chars}c,{pdf_size}b,{ocr_model}"
+    )
+
+
 def process_ocr_task(
     task: Dict[str, Any],
     cat_con: sqlite3.Connection,
@@ -205,6 +408,12 @@ def process_ocr_task(
             if page_start > total_pages:
                 return "skip:no_pages_rendered"
             page_end = min(total_pages, page_start + page_chunk - 1)
+            if payload.get("incremental"):
+                return _process_incremental_chunk(
+                    task, payload, lib_con, qcon, cand, catalog_book_id, lang, book_id, fann,
+                    pdf_path, pdf_size, sha, resolved_pdf_url, total_pages, page_start, page_end,
+                    args, tmpdir,
+                )
             results = parse_pdf(
                 pdf_path, pages_dir, max_pages=page_chunk, dpi=args.page_dpi,
                 max_dim=args.page_max_dim, workers=args.page_concurrency,
@@ -441,6 +650,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     log(f"START pid={os.getpid()} page_concurrency={args.page_concurrency} max_pages={args.max_pages}")
     last_idle_log = 0.0
     last_cfg_log = 0.0
+    credit_cache = {"checked_at": 0.0, "remaining": None}
     try:
         while not STOP.is_set():
             cfg = check_ocr_config()
@@ -456,6 +666,35 @@ def main(argv: Optional[List[str]] = None) -> int:
                 })
                 STOP.wait(10.0)
                 continue
+            min_credits = float(os.environ.get("MAKTABA_OCR_MIN_CREDITS", "0.5") or 0.0)
+            if min_credits > 0 and cfg.get("backend") == "openrouter":
+                now = time.time()
+                if now - credit_cache["checked_at"] > 60.0:
+                    credit_cache["checked_at"] = now
+                    try:
+                        import urllib.request as _u
+                        from maktaba.page_parser import _read_key as _rk
+                        _req = _u.Request("https://openrouter.ai/api/v1/credits", headers={
+                            "Authorization": f"Bearer {_rk() or ''}", "User-Agent": "Mozilla/5.0",
+                        })
+                        with _u.urlopen(_req, timeout=10) as _resp:
+                            _d = json.loads(_resp.read().decode("utf-8")).get("data") or {}
+                        credit_cache["remaining"] = float(_d.get("total_credits") or 0) - float(_d.get("total_usage") or 0)
+                    except Exception:
+                        credit_cache["remaining"] = None
+                rem_cr = credit_cache.get("remaining")
+                if rem_cr is not None and rem_cr < min_credits:
+                    now = time.time()
+                    if now - last_cfg_log >= 60.0:
+                        log(f"WAITING_CREDITS remaining=${rem_cr:.2f} < floor=${min_credits:.2f} (preserving reserve for chat)")
+                        last_cfg_log = now
+                    write_state(state_dir, {
+                        **base_state, "status": "waiting_credits", "heartbeat_at": now,
+                        "counts": counts, "current_task_id": None, "current_book": None,
+                        "credits_remaining": round(rem_cr, 4),
+                    })
+                    STOP.wait(60.0)
+                    continue
             try:
                 task = claim_task(
                     qcon, WORKER_ID, args.lease_seconds, max_per_source=args.max_per_source,
