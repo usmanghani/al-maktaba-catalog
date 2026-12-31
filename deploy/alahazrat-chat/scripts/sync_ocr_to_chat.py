@@ -158,10 +158,19 @@ def sync(book_ids: list[str]) -> None:
             raise RuntimeError(f"remote apply_ocr_sync failed rc={r.returncode}")
 
 
+SYNCED_STATE = "/data/maktaba/.hadith_synced_state.json"
+
+
 def main() -> int:
-    interval = int(os.environ.get("CHAT_OCR_SYNC_INTERVAL", "120"))
+    interval = int(os.environ.get("CHAT_OCR_SYNC_INTERVAL", "180"))
     synced: dict[str, tuple] = {}
+    try:
+        with open(SYNCED_STATE, encoding="utf-8") as fh:
+            synced = {k: tuple(v) for k, v in json.load(fh).items() if k in TARGET_IDS and v}
+    except Exception:
+        synced = {}
     requeued: set[int] = set()
+    done_logged = False
     while True:
         try:
             requeue_failed(requeued)
@@ -181,16 +190,27 @@ def main() -> int:
                 for bid in ready:
                     if sigs[bid] is not None:
                         synced[bid] = sigs[bid]
+                try:
+                    tmp = SYNCED_STATE + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as fh:
+                        json.dump(synced, fh)
+                    os.replace(tmp, SYNCED_STATE)
+                except OSError as exc:
+                    print("state save warning:", exc, flush=True)
             pending_count = sum(1 for rows in pending.values() if rows)
             incomplete = sum(1 for bid, sig in sigs.items()
                              if not pending[bid] and not (sig and sig[1] > 0 and sig[3] >= sig[1]))
-            print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                  f"books pending: {pending_count}/{len(TARGET_IDS)}, synced: {len(synced)}/{len(TARGET_IDS)}"
-                  + (f", incomplete: {incomplete}" if incomplete else ""),
-                  flush=True)
+            now_str = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             if pending_count == 0 and incomplete == 0 and len(synced) == len(TARGET_IDS):
-                print("all hadith books synced", flush=True)
-                return 0
+                if not done_logged:
+                    print(now_str, f"all hadith books synced ({len(synced)}/{len(TARGET_IDS)}); continuing to watch for changes", flush=True)
+                    done_logged = True
+            else:
+                done_logged = False
+                print(now_str,
+                      f"books pending: {pending_count}/{len(TARGET_IDS)}, synced: {len(synced)}/{len(TARGET_IDS)}"
+                      + (f", incomplete: {incomplete}" if incomplete else ""),
+                      flush=True)
         except Exception as exc:
             print("watcher error:", type(exc).__name__, exc, flush=True)
         time.sleep(interval)

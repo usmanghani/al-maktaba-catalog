@@ -12,7 +12,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/home/ec2-user
 Environment=CHAT_OCR_SYNC_INTERVAL=180
 ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/deploy/alahazrat-chat/scripts/sync_ocr_to_chat.py
-Restart=always
+Restart=on-failure
 RestartSec=30
 TimeoutStopSec=20
 
