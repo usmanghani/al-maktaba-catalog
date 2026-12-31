@@ -1,0 +1,13 @@
+[Unit]
+Description=Verify 1,000-page OCR eval set, commit dataset and run 1,000-page Gemini benchmarks
+After=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3.12 -u /data/work/al-maktaba-catalog/scripts/finish_eval1000.py
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=20
