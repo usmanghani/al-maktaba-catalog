@@ -114,7 +114,7 @@ def parse_image(
     backend: Optional[str] = None,
     base_url: Optional[str] = None,
     extra_prompt: str = "",
-    max_tokens: int = 8192,
+    max_tokens: int = 16384,
     timeout: float = 120.0,
     max_attempts: int = 3,
     reasoning_effort: Optional[str] = None,
@@ -284,7 +284,7 @@ def parse_pdf(
     model: Optional[str] = None,
     backend: Optional[str] = None,
     base_url: Optional[str] = None,
-    max_tokens: int = 8192,
+    max_tokens: int = 16384,
     first_page: Optional[int] = None,
     last_page: Optional[int] = None,
     reasoning_effort: Optional[str] = None,
@@ -321,7 +321,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_img.add_argument("--backend")
     p_img.add_argument("--base-url")
     p_img.add_argument("--extra-prompt", default="")
-    p_img.add_argument("--max-tokens", type=int, default=4096)
+    p_img.add_argument("--max-tokens", type=int, default=16384)
     p_img.add_argument("--out")
     p_img.add_argument("--json", action="store_true")
     p_pdf = sub.add_parser("parse-pdf")

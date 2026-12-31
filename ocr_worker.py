@@ -390,7 +390,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--page-max-dim", type=int, default=1400)
     parser.add_argument("--page-concurrency", type=int, default=2)
     parser.add_argument("--max-per-source", type=int, default=2)
-    parser.add_argument("--max-tokens", type=int, default=8192)
+    parser.add_argument("--max-tokens", type=int, default=16384)
     parser.add_argument("--reasoning-effort", default=os.environ.get("MAKTABA_OCR_REASONING_EFFORT", "none"))
     parser.add_argument("--model", default=os.environ.get("MAKTABA_OCR_MODEL", ""))
     parser.add_argument("--backend", default=os.environ.get("MAKTABA_OCR_BACKEND", ""))

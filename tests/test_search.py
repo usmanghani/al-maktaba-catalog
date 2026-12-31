@@ -183,7 +183,7 @@ class PageParserTests(unittest.TestCase):
                     max_attempts=1, reasoning_effort="none")
         body = _FakeOcrHandler.requests[0][1]
         self.assertEqual(body["reasoning_effort"], "none")
-        self.assertEqual(body["max_tokens"], 8192)
+        self.assertEqual(body["max_tokens"], 16384)
 
     def test_missing_openrouter_key_is_reported(self):
         with mock.patch.dict(os.environ, {"MAKTABA_OCR_KEY_FILE": str(self.tmp / "missing.key"),
