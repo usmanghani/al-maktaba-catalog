@@ -1,0 +1,614 @@
+{
+  "evaluated_at": "2026-12-31T07:52:44Z",
+  "manifest": "/data/work/al-maktaba-catalog/eval/ocr_stratified/manifest.json",
+  "pages": 48,
+  "params": {
+    "max_tokens": 16384,
+    "reasoning_effort": "none for DeepSeek, low for Gemini"
+  },
+  "tracked_spend_this_run_usd": 0.7645,
+  "variants": {
+    "deepseek/deepseek-v4.1-flash-1017 | whole": {
+      "pages": 48,
+      "mean_cer": 0.3349,
+      "mean_wer": 0.3984,
+      "failed_pages": 3,
+      "mean_latency_s": 4.02,
+      "median_latency_s": 3.65,
+      "mean_cost_per_page_usd": 0.00031,
+      "total_cost_usd": 0.0151,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.1956,
+          "mean_wer": 0.3048,
+          "failed": 1
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.014,
+          "mean_wer": 0.0394,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.8444,
+          "mean_wer": 0.8846,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.2857,
+          "mean_wer": 0.3647,
+          "failed": 2
+        }
+      }
+    },
+    "deepseek/deepseek-v4.1-flash-1017 | strips4": {
+      "pages": 48,
+      "mean_cer": 0.1711,
+      "mean_wer": 0.2435,
+      "failed_pages": 0,
+      "mean_latency_s": 7.56,
+      "median_latency_s": 6.45,
+      "mean_cost_per_page_usd": 0.00065,
+      "total_cost_usd": 0.0314,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.1423,
+          "mean_wer": 0.2784,
+          "failed": 0
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.0085,
+          "mean_wer": 0.0252,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.4325,
+          "mean_wer": 0.4996,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.101,
+          "mean_wer": 0.1708,
+          "failed": 0
+        }
+      }
+    },
+    "google/gemini-3.5-flash-lite | whole": {
+      "pages": 48,
+      "mean_cer": 0.0884,
+      "mean_wer": 0.1585,
+      "failed_pages": 1,
+      "mean_latency_s": 2.63,
+      "median_latency_s": 2.45,
+      "mean_cost_per_page_usd": 0.00175,
+      "total_cost_usd": 0.0842,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.0695,
+          "mean_wer": 0.1744,
+          "failed": 0
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.0158,
+          "mean_wer": 0.0426,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.1522,
+          "mean_wer": 0.2509,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.1163,
+          "mean_wer": 0.166,
+          "failed": 1
+        }
+      }
+    },
+    "google/gemini-3.5-flash-lite | strips4": {
+      "pages": 48,
+      "mean_cer": 0.0717,
+      "mean_wer": 0.1425,
+      "failed_pages": 0,
+      "mean_latency_s": 7.41,
+      "median_latency_s": 6.25,
+      "mean_cost_per_page_usd": 0.00324,
+      "total_cost_usd": 0.1555,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.0657,
+          "mean_wer": 0.1775,
+          "failed": 0
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.0097,
+          "mean_wer": 0.0333,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.1387,
+          "mean_wer": 0.2401,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.0727,
+          "mean_wer": 0.1192,
+          "failed": 0
+        }
+      }
+    },
+    "google/gemini-3.8-flash | whole": {
+      "pages": 48,
+      "mean_cer": 0.0378,
+      "mean_wer": 0.0897,
+      "failed_pages": 0,
+      "mean_latency_s": 5.27,
+      "median_latency_s": 5.35,
+      "mean_cost_per_page_usd": 0.00313,
+      "total_cost_usd": 0.1504,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.0518,
+          "mean_wer": 0.1364,
+          "failed": 0
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.0122,
+          "mean_wer": 0.0257,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.0216,
+          "mean_wer": 0.1016,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.0657,
+          "mean_wer": 0.0951,
+          "failed": 0
+        }
+      }
+    },
+    "google/gemini-3.8-flash | strips4": {
+      "pages": 48,
+      "mean_cer": 0.046,
+      "mean_wer": 0.0911,
+      "failed_pages": 0,
+      "mean_latency_s": 7.09,
+      "median_latency_s": 6.11,
+      "mean_cost_per_page_usd": 0.00683,
+      "total_cost_usd": 0.3279,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.0458,
+          "mean_wer": 0.1091,
+          "failed": 0
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.0075,
+          "mean_wer": 0.026,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.0702,
+          "mean_wer": 0.1504,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.0606,
+          "mean_wer": 0.0789,
+          "failed": 0
+        }
+      }
+    }
+  },
+  "per_page": {
+    "ur_early_h1_6_prose_3ef8b0": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.2287,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0824,
+      "google/gemini-3.5-flash-lite:whole": 0.052,
+      "google/gemini-3.5-flash-lite:strips4": 0.0461,
+      "google/gemini-3.8-flash:whole": 0.0379,
+      "google/gemini-3.8-flash:strips4": 0.0165
+    },
+    "ur_early_h1_6_mid_body_7e4623": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0957,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0376,
+      "google/gemini-3.5-flash-lite:whole": 0.0153,
+      "google/gemini-3.5-flash-lite:strips4": 0.021,
+      "google/gemini-3.8-flash:whole": 0.0127,
+      "google/gemini-3.8-flash:strips4": 0.0094
+    },
+    "ur_early_h1_6_end_apparatus_6be708": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0594,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.019,
+      "google/gemini-3.5-flash-lite:whole": 0.0128,
+      "google/gemini-3.5-flash-lite:strips4": 0.0115,
+      "google/gemini-3.8-flash:whole": 0.0119,
+      "google/gemini-3.8-flash:strips4": 0.002
+    },
+    "ur_classical_h7_10_prose_011646": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.3779,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.1488,
+      "google/gemini-3.5-flash-lite:whole": 0.0525,
+      "google/gemini-3.5-flash-lite:strips4": 0.062,
+      "google/gemini-3.8-flash:whole": 0.0139,
+      "google/gemini-3.8-flash:strips4": 0.0218
+    },
+    "ur_classical_h7_10_mid_body_38ea4c": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0045,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0023,
+      "google/gemini-3.5-flash-lite:whole": 0.0242,
+      "google/gemini-3.5-flash-lite:strips4": 0.0121,
+      "google/gemini-3.8-flash:whole": 0.0227,
+      "google/gemini-3.8-flash:strips4": 0.0197
+    },
+    "ur_classical_h7_10_end_apparatus_b051cd": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0067,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0019,
+      "google/gemini-3.5-flash-lite:whole": 0.0152,
+      "google/gemini-3.5-flash-lite:strips4": 0.0147,
+      "google/gemini-3.8-flash:whole": 0.0161,
+      "google/gemini-3.8-flash:strips4": 0.0166
+    },
+    "ur_later_h11_15_prose_8812af": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 1.0,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.1525,
+      "google/gemini-3.5-flash-lite:whole": 0.0265,
+      "google/gemini-3.5-flash-lite:strips4": 0.0135,
+      "google/gemini-3.8-flash:whole": 0.0053,
+      "google/gemini-3.8-flash:strips4": 0.0041
+    },
+    "ur_later_h11_15_mid_body_2015d4": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 1.0,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.5292,
+      "google/gemini-3.5-flash-lite:whole": 0.0322,
+      "google/gemini-3.5-flash-lite:strips4": 0.523,
+      "google/gemini-3.8-flash:whole": 0.5368,
+      "google/gemini-3.8-flash:strips4": 0.4895
+    },
+    "ur_later_h11_15_end_apparatus_e04888": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0579,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0293,
+      "google/gemini-3.5-flash-lite:whole": 0.0352,
+      "google/gemini-3.5-flash-lite:strips4": 0.0346,
+      "google/gemini-3.8-flash:whole": 0.0151,
+      "google/gemini-3.8-flash:strips4": 0.0202
+    },
+    "ur_unclassified_prose_b4e149": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.1679,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.107,
+      "google/gemini-3.5-flash-lite:whole": 0.0925,
+      "google/gemini-3.5-flash-lite:strips4": 0.0943,
+      "google/gemini-3.8-flash:whole": 0.0852,
+      "google/gemini-3.8-flash:strips4": 0.106
+    },
+    "ur_unclassified_mid_body_bf8834": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.3485,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0699,
+      "google/gemini-3.5-flash-lite:whole": 0.0366,
+      "google/gemini-3.5-flash-lite:strips4": 0.0271,
+      "google/gemini-3.8-flash:whole": 0.015,
+      "google/gemini-3.8-flash:strips4": 0.0172
+    },
+    "ur_unclassified_end_apparatus_01af1a": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0806,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0325,
+      "google/gemini-3.5-flash-lite:whole": 1.0,
+      "google/gemini-3.5-flash-lite:strips4": 0.0125,
+      "google/gemini-3.8-flash:whole": 0.0159,
+      "google/gemini-3.8-flash:strips4": 0.0045
+    },
+    "ar_early_h1_6_prose_bc9d1a": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0273,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0019,
+      "google/gemini-3.5-flash-lite:whole": 0.0377,
+      "google/gemini-3.5-flash-lite:strips4": 0.0077,
+      "google/gemini-3.8-flash:whole": 0.0301,
+      "google/gemini-3.8-flash:strips4": 0.0077
+    },
+    "ar_early_h1_6_mid_body_0f1ab1": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0214,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.018,
+      "google/gemini-3.5-flash-lite:whole": 0.0081,
+      "google/gemini-3.5-flash-lite:strips4": 0.007,
+      "google/gemini-3.8-flash:whole": 0.0052,
+      "google/gemini-3.8-flash:strips4": 0.0035
+    },
+    "ar_early_h1_6_end_apparatus_69074a": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0057,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0076,
+      "google/gemini-3.5-flash-lite:whole": 0.0057,
+      "google/gemini-3.5-flash-lite:strips4": 0.0038,
+      "google/gemini-3.8-flash:whole": 0.0,
+      "google/gemini-3.8-flash:strips4": 0.0038
+    },
+    "ar_classical_h7_10_prose_3e5404": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0264,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0105,
+      "google/gemini-3.5-flash-lite:whole": 0.0376,
+      "google/gemini-3.5-flash-lite:strips4": 0.0202,
+      "google/gemini-3.8-flash:whole": 0.0346,
+      "google/gemini-3.8-flash:strips4": 0.0298
+    },
+    "ar_classical_h7_10_mid_body_ba3513": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.093,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0567,
+      "google/gemini-3.5-flash-lite:whole": 0.0685,
+      "google/gemini-3.5-flash-lite:strips4": 0.0367,
+      "google/gemini-3.8-flash:whole": 0.0197,
+      "google/gemini-3.8-flash:strips4": 0.0132
+    },
+    "ar_classical_h7_10_end_apparatus_4d26e6": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0211,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.1103,
+      "google/gemini-3.5-flash-lite:whole": 0.01,
+      "google/gemini-3.5-flash-lite:strips4": 0.0161,
+      "google/gemini-3.8-flash:whole": 0.01,
+      "google/gemini-3.8-flash:strips4": 0.025
+    },
+    "ar_later_h11_15_prose_37ea7a": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.3047,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.2233,
+      "google/gemini-3.5-flash-lite:whole": 0.2963,
+      "google/gemini-3.5-flash-lite:strips4": 0.179,
+      "google/gemini-3.8-flash:whole": 0.0554,
+      "google/gemini-3.8-flash:strips4": 0.1817
+    },
+    "ar_later_h11_15_mid_body_7c4959": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 1.0,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.5276,
+      "google/gemini-3.5-flash-lite:whole": 0.0556,
+      "google/gemini-3.5-flash-lite:strips4": 0.0671,
+      "google/gemini-3.8-flash:whole": 0.0303,
+      "google/gemini-3.8-flash:strips4": 0.03
+    },
+    "ar_later_h11_15_end_apparatus_d44bb1": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.1981,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.126,
+      "google/gemini-3.5-flash-lite:whole": 0.0449,
+      "google/gemini-3.5-flash-lite:strips4": 0.0578,
+      "google/gemini-3.8-flash:whole": 0.0113,
+      "google/gemini-3.8-flash:strips4": 0.0102
+    },
+    "ar_unclassified_prose_cb64bd": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0833,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0589,
+      "google/gemini-3.5-flash-lite:whole": 0.1234,
+      "google/gemini-3.5-flash-lite:strips4": 0.1008,
+      "google/gemini-3.8-flash:whole": 0.053,
+      "google/gemini-3.8-flash:strips4": 0.0378
+    },
+    "ar_unclassified_mid_body_94567c": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0919,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.1024,
+      "google/gemini-3.5-flash-lite:whole": 0.0992,
+      "google/gemini-3.5-flash-lite:strips4": 0.099,
+      "google/gemini-3.8-flash:whole": 0.0824,
+      "google/gemini-3.8-flash:strips4": 0.04
+    },
+    "ar_unclassified_end_apparatus_149263": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.4743,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.4647,
+      "google/gemini-3.5-flash-lite:whole": 0.0469,
+      "google/gemini-3.5-flash-lite:strips4": 0.1936,
+      "google/gemini-3.8-flash:whole": 0.2901,
+      "google/gemini-3.8-flash:strips4": 0.1667
+    },
+    "hi_early_h1_6_prose_b03294": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.9714,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.755,
+      "google/gemini-3.5-flash-lite:whole": 0.0664,
+      "google/gemini-3.5-flash-lite:strips4": 0.098,
+      "google/gemini-3.8-flash:whole": 0.0229,
+      "google/gemini-3.8-flash:strips4": 0.0423
+    },
+    "hi_early_h1_6_mid_body_93a747": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.9488,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.7205,
+      "google/gemini-3.5-flash-lite:whole": 0.6747,
+      "google/gemini-3.5-flash-lite:strips4": 0.7166,
+      "google/gemini-3.8-flash:whole": 0.0119,
+      "google/gemini-3.8-flash:strips4": 0.2899
+    },
+    "hi_early_h1_6_end_apparatus_8733f7": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.8224,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.3139,
+      "google/gemini-3.5-flash-lite:whole": 0.039,
+      "google/gemini-3.5-flash-lite:strips4": 0.2192,
+      "google/gemini-3.8-flash:whole": 0.0313,
+      "google/gemini-3.8-flash:strips4": 0.0849
+    },
+    "hi_classical_h7_10_prose_e0f810": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.9614,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.4894,
+      "google/gemini-3.5-flash-lite:whole": 0.0231,
+      "google/gemini-3.5-flash-lite:strips4": 0.0514,
+      "google/gemini-3.8-flash:whole": 0.0051,
+      "google/gemini-3.8-flash:strips4": 0.0382
+    },
+    "hi_later_h11_15_prose_89e32b": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.8334,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.2942,
+      "google/gemini-3.5-flash-lite:whole": 0.7331,
+      "google/gemini-3.5-flash-lite:strips4": 0.0384,
+      "google/gemini-3.8-flash:whole": 0.0197,
+      "google/gemini-3.8-flash:strips4": 0.0221
+    },
+    "hi_later_h11_15_mid_body_0c462d": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0469,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.1985,
+      "google/gemini-3.5-flash-lite:whole": 0.0206,
+      "google/gemini-3.5-flash-lite:strips4": 0.0254,
+      "google/gemini-3.8-flash:whole": 0.0251,
+      "google/gemini-3.8-flash:strips4": 0.0081
+    },
+    "hi_later_h11_15_end_apparatus_bc59e5": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.8432,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.4287,
+      "google/gemini-3.5-flash-lite:whole": 0.0757,
+      "google/gemini-3.5-flash-lite:strips4": 0.2876,
+      "google/gemini-3.8-flash:whole": 0.0338,
+      "google/gemini-3.8-flash:strips4": 0.0347
+    },
+    "hi_unclassified_prose_09e12a": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.9114,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.6912,
+      "google/gemini-3.5-flash-lite:whole": 0.0505,
+      "google/gemini-3.5-flash-lite:strips4": 0.0492,
+      "google/gemini-3.8-flash:whole": 0.0212,
+      "google/gemini-3.8-flash:strips4": 0.2335
+    },
+    "hi_unclassified_mid_body_993bf8": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.9798,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.4741,
+      "google/gemini-3.5-flash-lite:whole": 0.0234,
+      "google/gemini-3.5-flash-lite:strips4": 0.0284,
+      "google/gemini-3.8-flash:whole": 0.014,
+      "google/gemini-3.8-flash:strips4": 0.0388
+    },
+    "hi_unclassified_end_apparatus_b67e9f": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.8844,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.1515,
+      "google/gemini-3.5-flash-lite:whole": 0.0348,
+      "google/gemini-3.5-flash-lite:strips4": 0.0365,
+      "google/gemini-3.8-flash:whole": 0.0263,
+      "google/gemini-3.8-flash:strips4": 0.0179
+    },
+    "hi_unclassified_mid_body_afbadc": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.9981,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.2115,
+      "google/gemini-3.5-flash-lite:whole": 0.0244,
+      "google/gemini-3.5-flash-lite:strips4": 0.0154,
+      "google/gemini-3.8-flash:whole": 0.0193,
+      "google/gemini-3.8-flash:strips4": 0.0146
+    },
+    "hi_unclassified_end_apparatus_75923f": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.9316,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.4621,
+      "google/gemini-3.5-flash-lite:whole": 0.0602,
+      "google/gemini-3.5-flash-lite:strips4": 0.0986,
+      "google/gemini-3.8-flash:whole": 0.0291,
+      "google/gemini-3.8-flash:strips4": 0.0176
+    },
+    "en_early_h1_6_prose_0ba1f2": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0041,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0005,
+      "google/gemini-3.5-flash-lite:whole": 0.0041,
+      "google/gemini-3.5-flash-lite:strips4": 0.0033,
+      "google/gemini-3.8-flash:whole": 0.0002,
+      "google/gemini-3.8-flash:strips4": 0.0045
+    },
+    "en_early_h1_6_mid_body_7d1e90": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0213,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0072,
+      "google/gemini-3.5-flash-lite:whole": 0.0213,
+      "google/gemini-3.5-flash-lite:strips4": 0.0079,
+      "google/gemini-3.8-flash:whole": 0.0398,
+      "google/gemini-3.8-flash:strips4": 0.0273
+    },
+    "en_early_h1_6_end_apparatus_9a628a": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0248,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0011,
+      "google/gemini-3.5-flash-lite:whole": 0.0118,
+      "google/gemini-3.5-flash-lite:strips4": 0.0033,
+      "google/gemini-3.8-flash:whole": 0.0269,
+      "google/gemini-3.8-flash:strips4": 0.0147
+    },
+    "en_classical_h7_10_prose_30337b": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0,
+      "google/gemini-3.5-flash-lite:whole": 0.0,
+      "google/gemini-3.5-flash-lite:strips4": 0.002,
+      "google/gemini-3.8-flash:whole": 0.0,
+      "google/gemini-3.8-flash:strips4": 0.0
+    },
+    "en_classical_h7_10_mid_body_c75474": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0019,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0044,
+      "google/gemini-3.5-flash-lite:whole": 0.0,
+      "google/gemini-3.5-flash-lite:strips4": 0.0004,
+      "google/gemini-3.8-flash:whole": 0.0,
+      "google/gemini-3.8-flash:strips4": 0.0004
+    },
+    "en_classical_h7_10_end_apparatus_dec4a9": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0057,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0012,
+      "google/gemini-3.5-flash-lite:whole": 0.0004,
+      "google/gemini-3.5-flash-lite:strips4": 0.0012,
+      "google/gemini-3.8-flash:whole": 0.0004,
+      "google/gemini-3.8-flash:strips4": 0.0004
+    },
+    "en_later_h11_15_prose_0c76f3": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0203,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0068,
+      "google/gemini-3.5-flash-lite:whole": 0.0518,
+      "google/gemini-3.5-flash-lite:strips4": 0.0077,
+      "google/gemini-3.8-flash:whole": 0.0173,
+      "google/gemini-3.8-flash:strips4": 0.0013
+    },
+    "en_later_h11_15_mid_body_fb2f39": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0307,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0526,
+      "google/gemini-3.5-flash-lite:whole": 0.0505,
+      "google/gemini-3.5-flash-lite:strips4": 0.0556,
+      "google/gemini-3.8-flash:whole": 0.008,
+      "google/gemini-3.8-flash:strips4": 0.0188
+    },
+    "en_later_h11_15_end_apparatus_c2bf0d": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0026,
+      "google/gemini-3.5-flash-lite:whole": 0.0013,
+      "google/gemini-3.5-flash-lite:strips4": 0.0182,
+      "google/gemini-3.8-flash:whole": 0.0,
+      "google/gemini-3.8-flash:strips4": 0.0
+    },
+    "en_unclassified_prose_453385": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0359,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0143,
+      "google/gemini-3.5-flash-lite:whole": 0.0314,
+      "google/gemini-3.5-flash-lite:strips4": 0.0097,
+      "google/gemini-3.8-flash:whole": 0.0362,
+      "google/gemini-3.8-flash:strips4": 0.0162
+    },
+    "en_unclassified_mid_body_9107d7": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0233,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0112,
+      "google/gemini-3.5-flash-lite:whole": 0.0172,
+      "google/gemini-3.5-flash-lite:strips4": 0.0073,
+      "google/gemini-3.8-flash:whole": 0.0172,
+      "google/gemini-3.8-flash:strips4": 0.0062
+    },
+    "en_unclassified_end_apparatus_18eaab": {
+      "deepseek/deepseek-v4.1-flash-1017:whole": 0.0,
+      "deepseek/deepseek-v4.1-flash-1017:strips4": 0.0,
+      "google/gemini-3.5-flash-lite:whole": 0.0,
+      "google/gemini-3.5-flash-lite:strips4": 0.0,
+      "google/gemini-3.8-flash:whole": 0.0,
+      "google/gemini-3.8-flash:strips4": 0.0
+    }
+  }
+}
