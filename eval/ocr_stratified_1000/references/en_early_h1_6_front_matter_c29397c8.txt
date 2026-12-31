@@ -1,0 +1,19 @@
+Transliteration Table
+
+Consonants,
+
+ء	’	د	d	ض	ḍ	ك	k
+ب	b	ذ	dh	ط	ṭ	ل	l
+ت	t	ر	r	ظ	ẓ	م	m
+ث	th	ز	z	ع	‘	ن	n
+ج	j	س	s	غ	gh	ه	h
+ح	ḥ	ش	sh	ف	f	و	w
+خ	kh	ص	ṣ	ق	q	ي	y
+
+Vowels, diphthongs, etc.
+
+Short:	ـَ	a	ـِ	i	ـُ	u
+Long:	ـَا	ā	ـِي	ī	ـُو	ū
+diphthongs:			ـَيْ	ay	ـَوْ	aw
+
+7

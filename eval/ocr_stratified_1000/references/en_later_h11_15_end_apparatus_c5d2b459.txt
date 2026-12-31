@@ -1,0 +1,19 @@
+Arabic Letter	Latin Character	Arabic Example	Transliteration	Similar Sound
+ع	á, í, ú, ý	عرب علم عمر عيد	árab ílm úmar ýīd	voiced pharyngeal fricative no English equivalent
+غ	gh	غار	ghār	as in French r rester voiced uvular fricative
+ف	f	فجر	fajr	flower
+ق	q	قريب	qarīb	a guttural k voiceless uvular stop no English equivalent
+ك	k	كتاب	kitāb	kin
+ل	l	لباس	libās	late
+م	m	مال	māl	morning
+ن	n	نور	nūr	noon
+ه	h	هدى	hudā	house
+و	w	وزير	wazīr	word
+ي	y	يد	yad	yellow
+إ	i	إدام	idām	insight
+أ	a	أتم	atam	advent
+ـا	ā	باب	bāb	father
+ـي	ī	سرير	sarīr	tree
+ـو	ū	طور	ţūr	root
+عا	áā	عالم	áālim	-
+151
