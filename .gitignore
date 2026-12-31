@@ -11,3 +11,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 eval/ocr_stratified_1000/images/
+eval/ocr_stratified/results/model_compare/*/
+eval/ocr_stratified_1000/results/model_compare/*/

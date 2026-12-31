@@ -1,5 +1,7 @@
 # Stratified OCR held-out set — 1,000 pages (`maktaba-ocr-stratified-1000-v1`)
 
+> Full session benchmark, agreement and production-switch results: [`docs/OCR_MODEL_EVAL_1000_REPORT.md`](../../docs/OCR_MODEL_EVAL_1000_REPORT.md).
+
 1,000 scanned book pages (superset of the 48-page Opus set) with verbatim ground-truth references labeled by **`claude-opus-5-6`** via the harness Anthropic OAuth login (zero OpenRouter teacher credits).
 
 ## Composition & stratification

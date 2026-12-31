@@ -200,6 +200,8 @@ components run as enabled systemd services (`deploy/`):
   transcribed by Opus 5.6 (`eval/ocr_stratified/`): mean CER fell 0.3095 → 0.1564 (−49.5%), mean
   WER 0.3724 → 0.2294, failed pages 2 → 0. OpenRouter spend for teacher labeling was $0 (uses the
   harness Anthropic OAuth login via `scripts/teacher_opus_eval.py`).
+  Full 1,000-page benchmark, agreement and production-switch report: [`docs/OCR_MODEL_EVAL_1000_REPORT.md`](docs/OCR_MODEL_EVAL_1000_REPORT.md).
+
   Production OCR worker model (switched after 48-page held-out eval):
   - `maktaba-ocr-worker@` runs **`google/gemini-3.8-flash` whole-page** (`--strips 1`,
     `--reasoning-effort low`, `--max-tokens 16384`). Gemini rejects `reasoning_effort="none"` with HTTP 400
