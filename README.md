@@ -212,9 +212,6 @@ components run as enabled systemd services (`deploy/`):
   - `payload.incremental=True` OCR saves `library_pages` per missing-only sub-batch and skips
     already non-empty pages on retry, uploading to S3 once per task. The worker pauses at
     `MAKTABA_OCR_MIN_CREDITS` (default $0.50) so OCR never drains the shared chat key to zero.
-  - `payload.incremental=True` OCR saves `library_pages` per missing-only sub-batch and skips
-    already non-empty pages on retry, uploading to S3 once per task. The worker pauses at
-    `MAKTABA_OCR_MIN_CREDITS` (default $0.50) so OCR never drains the shared chat key to zero.
 - Copyability eval set + benchmark: `eval/ocr_copyability/` (7 real pages across
   `text_image` and `raster_only` books with page JPEGs, stored references and S3/PDF
   manifest refs) and `benchmark_copyability.py`. It checks PDFium (Chrome) and optional
