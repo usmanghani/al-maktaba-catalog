@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -123,6 +124,86 @@ def book_coverage(lang: str, book_id: str, library_db: str | Path = DEFAULT_LIBR
         "details_loaded": True,
         "page_chars": arr,
     }
+
+
+def book_page_text(lang: str, book_id: str, page_no: int, library_db: str | Path = DEFAULT_LIBRARY_DB) -> Optional[Dict[str, Any]]:
+    """Return stored page text from library_pages for the OCR viewer panel."""
+    pno = int(page_no)
+    if not book_id or pno < 1:
+        return None
+    con = sqlite3.connect(f"file:{library_db}?mode=ro", uri=True, timeout=10)
+    try:
+        row = con.execute(
+            "SELECT page_count, content_source, title, lang FROM library WHERE lang=? AND book_id=?",
+            (lang, book_id),
+        ).fetchone()
+        if row is None and lang:
+            row = con.execute(
+                "SELECT page_count, content_source, title, lang FROM library WHERE book_id=?",
+                (book_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        pc, cs, title, real_lang = int(row[0] or 0), row[1] or "", row[2] or book_id, row[3] or lang
+        trow = con.execute(
+            "SELECT text FROM library_pages WHERE lang=? AND book_id=? AND page_no=?",
+            (real_lang, book_id, pno),
+        ).fetchone()
+        text = (trow[0] or "") if trow else ""
+        return {
+            "lang": real_lang, "id": book_id, "page": pno, "page_count": pc,
+            "title": title, "content_source": cs, "text": text, "chars": len(text),
+        }
+    finally:
+        con.close()
+
+
+def format_book_text(title: str, book_id: str, page_count: int, pages: Dict[int, str], content_source: str = "") -> str:
+    """Format full-book extracted text with explicit page-number headers."""
+    pc = max(int(page_count or 0), max(pages.keys(), default=0))
+    head = [
+        f"Title: {title}",
+        f"Book ID: {book_id}",
+        f"Source: {content_source or 'library_pages'}",
+        f"Pages: {pc}",
+        "Extracted text with page numbers alongside the original book pages.",
+        "",
+    ]
+    out = list(head)
+    for n in range(1, pc + 1):
+        t = (pages.get(n) or "").strip()
+        out.append("=" * 64)
+        out.append(f"PAGE {n} of {pc}")
+        out.append("=" * 64)
+        out.append("")
+        out.append(t if t else "[No extracted text on this page]")
+        out.append("")
+    return "\n".join(out)
+
+
+def book_text_export(lang: str, book_id: str, library_db: str | Path = DEFAULT_LIBRARY_DB) -> Optional[tuple[str, str]]:
+    if not book_id:
+        return None
+    con = sqlite3.connect(f"file:{library_db}?mode=ro", uri=True, timeout=15)
+    try:
+        row = con.execute(
+            "SELECT lang, page_count, content_source, title FROM library WHERE book_id=?",
+            (book_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        real_lang = row[0] or lang
+        pages = {
+            int(p): (t or "") for p, t in con.execute(
+                "SELECT page_no, text FROM library_pages WHERE lang=? AND book_id=?",
+                (real_lang, book_id),
+            )
+        }
+        content = format_book_text(row[3] or book_id, book_id, int(row[1] or 0), pages, row[2] or "")
+        fname = re.sub(r"[^A-Za-z0-9_.-]+", "-", book_id).strip("-") or "book"
+        return f"{fname}-extracted-text.txt", content
+    finally:
+        con.close()
 
 
 def make_store(root: str | Path, library_db: str | Path = DEFAULT_LIBRARY_DB) -> EvalStore:

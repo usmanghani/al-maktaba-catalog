@@ -148,6 +148,44 @@ def make_store() -> EvalStore:
     return EvalStore(root, meta_lookup=src.meta_lookup, image_lookup=src.image_lookup, image_base_url=img_base)
 
 
+def _mysql_book_pages(book_id: str, start=None, end=None):
+    from maktaba.mysql_store import connect, settings_from_env
+    con = connect(settings_from_env())
+    try:
+        cur = con.cursor()
+        cur.execute("SELECT page_count, content_source, title FROM library WHERE book_id=%s LIMIT 1", (book_id,))
+        brow = cur.fetchone() or {}
+        if start is None or end is None:
+            cur.execute("SELECT page_no, text FROM library_pages WHERE book_id=%s ORDER BY page_no", (book_id,))
+        else:
+            cur.execute(
+                "SELECT page_no, text FROM library_pages WHERE book_id=%s AND page_no BETWEEN %s AND %s",
+                (book_id, int(start), int(end)),
+            )
+        pages = {}
+        for r in cur.fetchall():
+            pages[int(r["page_no"])] = str(r.get("text") or "")
+        return brow, pages
+    finally:
+        con.close()
+
+
+def _format_pages_text(brow: dict, book_id: str, pages: dict) -> str:
+    pc = max(int(brow.get("page_count") or 0), max(pages.keys(), default=0))
+    out = [
+        f"Title: {brow.get('title') or book_id}",
+        f"Book ID: {book_id}",
+        f"Source: {brow.get('content_source') or ''}",
+        f"Pages: {pc}",
+        "Extracted text with page numbers alongside the original book pages.",
+        "",
+    ]
+    for n in range(1, pc + 1):
+        t = (pages.get(n) or "").strip()
+        out.extend(["=" * 64, f"PAGE {n} of {pc}", "=" * 64, "", t if t else "[No extracted text on this page]", ""])
+    return "\n".join(out)
+
+
 def main() -> int:
     action = sys.argv[1] if len(sys.argv) > 1 else ""
     arg1 = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -196,6 +234,41 @@ def main() -> int:
         elif action == "prefill":
             page_no = int(body.get("page_no") or 1)
             result = {"prefill": store.prefill(str(body.get("lang") or ""), str(body.get("book_id") or ""), page_no)}
+        elif action == "page_text":
+            b_id = str(body.get("book_id") or "")
+            if not b_id:
+                raise EvalError("book_id is required")
+            start = max(1, int(body.get("start") or 1))
+            end = max(start, int(body.get("end") or start))
+            if end - start + 1 > 50:
+                raise EvalError("at most 50 pages per request")
+            brow, pages = _mysql_book_pages(b_id, start, end)
+            result = {
+                "page_count": int(brow.get("page_count") or 0),
+                "content_source": str(brow.get("content_source") or ""),
+                "title": str(brow.get("title") or b_id),
+                "pages": {str(k): v for k, v in pages.items()},
+            }
+        elif action == "book_text":
+            b_id = str(body.get("book_id") or "")
+            if not b_id:
+                raise EvalError("book_id is required")
+            brow, pages = _mysql_book_pages(b_id)
+            result = {
+                "title": str(brow.get("title") or b_id),
+                "page_count": int(brow.get("page_count") or 0),
+                "text": _format_pages_text(brow, b_id, pages),
+            }
+        elif action == "page_image":
+            b_id = str(body.get("book_id") or "")
+            pno = int(body.get("page_no") or 1)
+            if not b_id or pno < 1 or pno > 100000:
+                raise EvalError("book_id and a valid page_no are required")
+            lang_v = str(body.get("lang") or "")
+            src = AlahazratPageSource()
+            meta = src.meta_lookup(lang_v, b_id, pno)
+            p = src.image_lookup(lang_v, b_id, pno, meta)
+            result = {"file": p.name if p else "", "size": p.stat().st_size if p and p.is_file() else 0}
         else:
             raise EvalError(f"unknown action {action}")
         print(json.dumps(result, ensure_ascii=False))

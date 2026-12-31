@@ -147,6 +147,84 @@ if (str_starts_with($route, 'images/')) {
     exit;
 }
 
+// Public page-image renderer (serves cached page JPEG directly; renders on first miss).
+if ($route === 'page-image' && $method === 'GET') {
+    $bookId = (string)($_GET['book_id'] ?? ($_GET['id'] ?? ''));
+    $page = (int)($_GET['page'] ?? ($_GET['page_no'] ?? 1));
+    if ($bookId === '' || !preg_match('/^[A-Za-z0-9:_-]{1,220}$/', $bookId) || $page < 1 || $page > 100000) {
+        json_out(['error' => 'invalid book_id or page'], 400);
+    }
+    $key = substr(sha1($bookId . ':' . $page), 0, 24);
+    $fp = $home . '/ocr-eval/page-cache/' . $key . '.jpg';
+    if (!is_file($fp) || (int)filesize($fp) < 1000) {
+        $r = run_cli($home, 'page_image', '', '', [
+            'lang' => (string)($_GET['lang'] ?? ''), 'book_id' => $bookId, 'page_no' => $page,
+        ]);
+        $fn = isset($r['file']) ? basename((string)$r['file']) : '';
+        if ($fn !== '' && preg_match('/^[0-9a-f]{24}\.jpg$/', $fn)) {
+            $fp = $home . '/ocr-eval/page-cache/' . $fn;
+        }
+    }
+    if (!is_file($fp) || (int)filesize($fp) < 100) {
+        json_out(['error' => 'page image is not available on this server for this page'], 404);
+    }
+    http_response_code(200);
+    header('Content-Type: image/jpeg');
+    header('Content-Length: ' . (string)filesize($fp));
+    header('Cache-Control: public, max-age=86400');
+    readfile($fp);
+    exit;
+}
+
+// Public stored OCR/page text for one page or a bounded range (from MySQL library_pages).
+if (($route === 'page-text' || $route === 'pages') && $method === 'GET') {
+    $bookId = (string)($_GET['book_id'] ?? ($_GET['id'] ?? ''));
+    if ($bookId === '' || !preg_match('/^[A-Za-z0-9:_-]{1,220}$/', $bookId)) {
+        json_out(['error' => 'invalid book_id'], 400);
+    }
+    $start = (int)($_GET['start'] ?? ($_GET['page'] ?? 1));
+    $end = (int)($_GET['end'] ?? ($_GET['page'] ?? $start));
+    if ($route === 'page-text') { $end = $start; }
+    $start = max(1, $start);
+    $end = max($start, min($end, $start + 49));
+    $r = run_cli($home, 'page_text', '', '', [
+        'lang' => (string)($_GET['lang'] ?? ''), 'book_id' => $bookId, 'start' => $start, 'end' => $end,
+    ]);
+    if ($route === 'page-text') {
+        $pages = isset($r['pages']) && is_array($r['pages']) ? $r['pages'] : [];
+        $txt = isset($pages[(string)$start]) ? (string)$pages[(string)$start] : '';
+        json_out([
+            'page' => $start,
+            'page_count' => (int)($r['page_count'] ?? 0),
+            'title' => (string)($r['title'] ?? ''),
+            'content_source' => (string)($r['content_source'] ?? ''),
+            'text' => $txt,
+            'chars' => mb_strlen($txt, 'UTF-8'),
+        ]);
+    }
+    json_out($r);
+}
+
+// Public full-book extracted text download with page-number markers.
+if ($route === 'book-text' && $method === 'GET') {
+    $bookId = (string)($_GET['book_id'] ?? ($_GET['id'] ?? ''));
+    if ($bookId === '' || !preg_match('/^[A-Za-z0-9:_-]{1,220}$/', $bookId)) {
+        json_out(['error' => 'invalid book_id'], 400);
+    }
+    $r = run_cli($home, 'book_text', '', '', ['book_id' => $bookId]);
+    $txt = (string)($r['text'] ?? '');
+    $fname = trim((string)preg_replace('/[^A-Za-z0-9_.-]+/', '-', $bookId), '-');
+    if ($fname === '') $fname = 'book';
+    $fname .= '-extracted-text.txt';
+    http_response_code(200);
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $fname . '"');
+    header('Content-Length: ' . (string)strlen($txt));
+    header('Cache-Control: private, max-age=300');
+    echo $txt;
+    exit;
+}
+
 // Authenticate all mutations.
 if ($method !== 'GET') {
     $cfg = load_env($home);

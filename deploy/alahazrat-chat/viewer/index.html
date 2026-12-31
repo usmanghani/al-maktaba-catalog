@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AlahazratNetwork — OCR Viewer &amp; Eval Sets</title>
 <meta name="description" content="Public OCR coverage viewer for alahazratnetwork.org with an eval-set manager">
-<link rel="stylesheet" href="ocr.css?v=7">
+<link rel="stylesheet" href="ocr.css?v=9">
 </head>
 <body data-site="alahazratnetwork" data-ocr-data="ocr-data.json" data-eval-base="eval_api.php">
 <header class="top">
@@ -125,14 +125,35 @@
     <button id="pageClose" type="button" class="page-close" aria-label="Close page viewer">×</button>
   </div>
   <div class="page-panel-eval">
+    <div class="pg-nav-group">
+      <label class="pg-jump-label" for="pageJumpInput">Page</label>
+      <input id="pageJumpInput" class="pg-jump-input" type="number" min="1" value="1" title="Updates with the page in view; type a page and press Enter to jump">
+      <span id="pageTotalLabel" class="pg-total">/ 1</span>
+    </div>
+    <button id="pageTextBtn" type="button" class="btn-ghost">Show extracted text</button>
     <button id="pageAddEvalBtn" type="button" class="btn-primary-small">+ Add this page to an eval set</button>
   </div>
   <div class="page-panel-body">
-    <img id="pageImage" class="page-image-preview" alt="Book page" hidden>
-    <iframe id="pageFrame" title="Book page" hidden></iframe>
-    <div id="pageNoPdf" class="page-no-pdf" hidden></div>
+    <div id="pageScroll" class="page-scroll" tabindex="0" aria-label="Continuous page viewer"></div>
   </div>
 </aside>
+
+<div id="pageTextModal" class="eval-modal-backdrop" hidden>
+  <div class="eval-modal page-text-modal" role="dialog" aria-modal="true" aria-labelledby="ptTitle">
+    <div class="eval-modal-head">
+      <h3 id="ptTitle">Extracted text</h3>
+      <button id="ptCloseBtn" type="button" class="page-close" aria-label="Close extracted text">×</button>
+    </div>
+    <p id="ptMeta" class="page-panel-meta"></p>
+    <textarea id="ptText" class="page-text-body" readonly spellcheck="false" dir="auto" placeholder="Loading extracted text…"></textarea>
+    <div class="page-text-actions">
+      <button id="ptPrevBtn" type="button" class="btn-ghost">← Prev page</button>
+      <button id="ptNextBtn" type="button" class="btn-ghost">Next page →</button>
+      <button id="ptCopyBtn" type="button" class="btn-primary-small">Copy text</button>
+      <span id="ptStatus" class="pt-status" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+</div>
 
 <div id="quickAddModal" class="eval-modal-backdrop" hidden>
   <div class="eval-modal qa-modal" role="dialog" aria-modal="true" aria-labelledby="qaTitle">
@@ -228,6 +249,6 @@
   <p>Public OCR-status viewer for AlahazratNetwork at <a href="https://www.alahazratnetwork.org/ocr-viewer/">alahazratnetwork.org/ocr-viewer/</a>. Original PDFs remain on alahazratnetwork.org; eval-set editing requires the admin key.</p>
 </footer>
 
-<script src="ocr.js?v=7"></script>
+<script src="ocr.js?v=9"></script>
 </body>
 </html>

@@ -195,7 +195,7 @@ def write_viewer(out_dirs: list[str]) -> dict:
         # Copy static viewer assets from the deployed script's viewer folder if present.
         viewer = Path(__file__).resolve().parents[1] / "viewer"
         if viewer.is_dir():
-            for name in ("index.html", "ocr.css", "ocr.js"):
+            for name in ("index.html", "ocr.css", "ocr.js", "Amiri-Regular.ttf"):
                 src = viewer / name
                 if src.is_file():
                     (p / name).write_bytes(src.read_bytes())

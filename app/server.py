@@ -44,7 +44,7 @@ from maktaba.ratelimit import RateLimiter  # noqa: E402
 from maktaba.agent import AssistantService  # noqa: E402
 from maktaba.web_api import AssistantWebAPI, SESSION_COOKIE  # noqa: E402
 from maktaba.eval_store import EvalStore, EvalError  # noqa: E402
-from maktaba.eval_backend import make_store as make_eval_store, book_coverage  # noqa: E402
+from maktaba.eval_backend import make_store as make_eval_store, book_coverage, book_page_text, book_text_export  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PLUGINS_DIR = REPO_ROOT / "plugins"
@@ -548,6 +548,36 @@ class CatalogHandler(BaseHTTPRequestHandler):
                     self._error(400, "id is required")
                     return
                 self._json(book_coverage(lang, book_id))
+                return
+            if path == "/api/ocr-viewer/page-text":
+                lang = str((query.get("lang") or [""])[0])
+                book_id = str((query.get("id") or query.get("book_id") or [""])[0])
+                try:
+                    pno = int((query.get("page") or ["1"])[0])
+                except ValueError:
+                    raise ValueError("page must be an integer")
+                if not book_id or pno < 1:
+                    raise ValueError("id and a positive page are required")
+                result = book_page_text(lang, book_id, pno)
+                if result is None:
+                    self._error(404, "book not found")
+                    return
+                self._json(result)
+                return
+            if path == "/api/ocr-viewer/book-text":
+                lang = str((query.get("lang") or [""])[0])
+                book_id = str((query.get("id") or query.get("book_id") or [""])[0])
+                if not book_id:
+                    raise ValueError("id is required")
+                out = book_text_export(lang, book_id)
+                if out is None:
+                    self._error(404, "book not found")
+                    return
+                fname, content = out
+                self._send(200, content.encode("utf-8"), "text/plain; charset=utf-8", extra={
+                    "Content-Disposition": f'attachment; filename="{fname}"',
+                    "Cache-Control": "private, max-age=120",
+                })
                 return
             if self._handle_eval_api("GET", path, query):
                 return

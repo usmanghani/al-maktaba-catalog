@@ -30,6 +30,8 @@
     sets: [], currentSetId: '', currentSet: null,
     evalFilters: { q: '', category: '', lang: '' },
     editingItem: null, quickAddBook: null, quickAddPage: 1,
+    panelBook: null, panelTotal: 0, currentPanelPage: 1, highlightedSlot: null,
+    panelTextPage: null, panelTextCache: new Map(), panelObservers: [], visiblePages: new Map(), panelRaf: 0,
   };
   const $ = (s) => document.querySelector(s);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -179,62 +181,281 @@
     return chars === null || chars === undefined ? 'no text row' : (chars > 0 ? fmt(chars) + ' characters of OCR/text' : 'processed — page is blank');
   }
 
+  function evalBaseQuery(qs) {
+    const base = EVAL_BASE || 'eval_api.php';
+    return base + (base.includes('?') ? '&' : '?') + qs;
+  }
+
+  function pageImgUrl(b, page) {
+    const lang = encodeURIComponent(b.lang || ''), id = encodeURIComponent(b.id);
+    if (SITE === 'maktaba') return '/api/page-image?lang=' + lang + '&id=' + id + '&page=' + page;
+    return evalBaseQuery('route=page-image&lang=' + lang + '&book_id=' + id + '&page=' + page);
+  }
+
+  function pageTextUrl(b, page) {
+    const lang = encodeURIComponent(b.lang || '');
+    if (SITE === 'maktaba') return '/api/ocr-viewer/page-text?lang=' + lang + '&id=' + encodeURIComponent(b.id) + '&page=' + page;
+    return evalBaseQuery('route=page-text&lang=' + lang + '&book_id=' + encodeURIComponent(b.id) + '&page=' + page);
+  }
+
+  function bookTextUrl(b) {
+    if (SITE === 'maktaba') return '/api/ocr-viewer/book-text?lang=' + encodeURIComponent(b.lang || '') + '&id=' + encodeURIComponent(b.id);
+    return evalBaseQuery('route=book-text&book_id=' + encodeURIComponent(b.id));
+  }
+
+  function shortPageStatus(chars) {
+    return chars === null || chars === undefined ? 'no text row' : (chars > 0 ? fmt(chars) + ' chars' : 'processed · blank');
+  }
+
+  function syncPanelPageUi(p) {
+    state.currentPanelPage = p;
+    const input = $('#pageJumpInput');
+    if (input && document.activeElement !== input) input.value = String(p);
+    const b = state.panelBook;
+    const titleEl = $('#pageTitle');
+    if (b && titleEl) {
+      if (titleEl.dataset.p !== String(p)) {
+        titleEl.dataset.p = String(p);
+        titleEl.dir = 'ltr';
+        clear(titleEl);
+        const ts = el('span', '', b.title || b.id); ts.dir = 'auto';
+        titleEl.appendChild(ts);
+        titleEl.appendChild(document.createTextNode(' — page ' + p));
+      }
+      state.selected.set(b.id, p);
+    }
+    if (state.highlightedSlot && state.highlightedSlot.isConnected) state.highlightedSlot.classList.remove('is-current');
+    const box = $('#pageScroll');
+    const slot = box && box.querySelector('.ocr-pg-slot[data-page="' + p + '"]');
+    if (slot) { slot.classList.add('is-current'); state.highlightedSlot = slot; }
+  }
+
+  // Resolve the page currently scrolled into the reader viewport synchronously from
+  // live geometry around the scroll offset — independent of IntersectionObserver timing.
+  function currentPanelPage() {
+    const box = $('#pageScroll');
+    if (!box || !state.panelBook || !box.children.length) return state.currentPanelPage || 1;
+    const kids = box.children;
+    const stride = state.panelStride || ((kids[0].offsetHeight || 0) + 15) || 900;
+    const approx = Math.floor(box.scrollTop / stride);
+    const span = Math.ceil(box.clientHeight / stride) + 4;
+    const lo = Math.max(0, approx - 3), hi = Math.min(kids.length - 1, approx + span);
+    const br = box.getBoundingClientRect();
+    let best = null, bestArea = -1;
+    for (let i = lo; i <= hi; i++) {
+      const slot = kids[i];
+      const r = slot.getBoundingClientRect();
+      const vis = Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top);
+      if (vis > bestArea) { bestArea = vis; best = parseInt(slot.dataset.page, 10); }
+    }
+    if (best != null && bestArea > 0) syncPanelPageUi(best);
+    return state.currentPanelPage || 1;
+  }
+
+  function scrollToPage(page, smooth) {
+    const box = $('#pageScroll');
+    if (!box || !state.panelTotal) return;
+    const p = Math.max(1, Math.min(state.panelTotal, Math.round(page)));
+    syncPanelPageUi(p);
+    const slot = box.querySelector('.ocr-pg-slot[data-page="' + p + '"]');
+    if (!slot) return;
+    const br = box.getBoundingClientRect(), r = slot.getBoundingClientRect();
+    box.scrollTo({ top: Math.max(0, box.scrollTop + (r.top - br.top) - 8), behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  function onPanelScroll() {
+    if (state.panelRaf) return;
+    state.panelRaf = requestAnimationFrame(() => { state.panelRaf = 0; currentPanelPage(); });
+  }
+
+  function buildPageScroll(b, initialPage) {
+    const box = $('#pageScroll');
+    for (const o of state.panelObservers) o.disconnect();
+    state.panelObservers = []; state.visiblePages = new Map(); state.highlightedSlot = null;
+    state.panelTextCache = new Map();
+    const total = Math.max(initialPage, b.page_count || (b.page_chars ? b.page_chars.length : 0) || initialPage);
+    state.panelTotal = total;
+    $('#pageJumpInput').max = String(total);
+    $('#pageTotalLabel').textContent = '/ ' + fmt(total);
+    clear(box);
+
+    const frag = document.createDocumentFragment();
+    const charsArr = b.page_chars || [];
+    for (let n = 1; n <= total; n++) {
+      const chars = n - 1 < charsArr.length ? charsArr[n - 1] : null;
+      const slot = el('div', 'ocr-pg-slot');
+      slot.dataset.page = String(n);
+      const bar = el('div', 'ocr-pg-bar');
+      bar.appendChild(el('strong', '', 'Page ' + n));
+      bar.appendChild(el('span', 'ocr-pg-status', shortPageStatus(chars)));
+      const tb = el('button', 'ocr-pg-view-text', 'Text / copy');
+      tb.type = 'button';
+      tb.title = 'Show extracted text for page ' + n;
+      tb.addEventListener('click', () => { scrollToPage(n, true); showPageText(n); });
+      bar.appendChild(tb);
+      slot.appendChild(bar);
+
+      const frame = el('div', 'ocr-pg-frame');
+      const img = el('img', 'ocr-pg-img');
+      img.alt = (b.title || b.id) + ' — page ' + n;
+      img.decoding = 'async';
+      img.setAttribute('data-src', pageImgUrl(b, n));
+      img.addEventListener('error', () => {
+        if (img.dataset.failed) return;
+        img.dataset.failed = '1';
+        clear(frame);
+        const msg = el('div', 'ocr-pg-missing', 'Page image is not available on this server. ');
+        if (b.pdf_url) {
+          const a = el('a', '', 'Open PDF link');
+          a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer';
+          msg.appendChild(a);
+        }
+        frame.appendChild(msg);
+      }, { once: true });
+      frame.appendChild(img);
+      slot.appendChild(frame);
+      frag.appendChild(slot);
+    }
+    box.appendChild(frag);
+
+    const lazyIo = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        const im = en.target.querySelector('img[data-src]');
+        if (im) { im.src = im.getAttribute('data-src'); im.removeAttribute('data-src'); }
+      }
+    }, { root: box, rootMargin: '1500px 0px', threshold: 0 });
+    for (const slot of box.children) lazyIo.observe(slot);
+    state.panelObservers = [lazyIo];
+
+    box.scrollTop = 0;
+    state.panelStride = (box.children[0].offsetHeight || 0) + (parseFloat(getComputedStyle(box).rowGap) || 14);
+    scrollToPage(initialPage, false);
+    requestAnimationFrame(() => {
+      if (state.panelBook === b && $('#pagePanel') && !$('#pagePanel').hidden) scrollToPage(currentPanelPage() === initialPage ? initialPage : currentPanelPage(), false);
+    });
+  }
+
+  function closePageTextModal() {
+    const m = $('#pageTextModal');
+    if (m) m.hidden = true;
+    state.panelTextPage = null;
+  }
+
   function closePagePanel() {
-    const panel = $('#pagePanel'), backdrop = $('#pageBackdrop'), frame = $('#pageFrame'), img = $('#pageImage');
+    const panel = $('#pagePanel'), backdrop = $('#pageBackdrop');
     if (!panel || !backdrop) return;
+    closePageTextModal();
     panel.hidden = true; backdrop.hidden = true;
-    if (frame) { frame.src = 'about:blank'; frame.hidden = true; }
-    if (img) { img.removeAttribute('src'); img.hidden = true; }
+    for (const o of state.panelObservers) o.disconnect();
+    state.panelObservers = []; state.visiblePages = new Map();
+    clear($('#pageScroll'));
+    state.panelBook = null; state.highlightedSlot = null;
     document.body.classList.remove('panel-open');
   }
 
   function openPagePanel(b, page, chars) {
-    const panel = $('#pagePanel'), backdrop = $('#pageBackdrop'), frame = $('#pageFrame'), img = $('#pageImage'), noPdf = $('#pageNoPdf');
+    const panel = $('#pagePanel'), backdrop = $('#pageBackdrop');
     if (!panel || !backdrop) return;
-    const viewUrl = b.searchable_pdf_url || b.pdf_url || '';
+    closePageTextModal();
+    state.panelBook = b; state.currentPanelPage = page;
+    const c = chars !== undefined ? chars : (b.page_chars && page - 1 < b.page_chars.length ? b.page_chars[page - 1] : null);
     $('#pageTitle').textContent = (b.title || b.id) + ' — page ' + page;
     $('#pageTitle').dir = 'auto';
-    $('#pageMeta').textContent = (b.lang ? (langLabel[b.lang] || b.lang) + ' · ' : '') + b.id + ' · ' + pageStatusText(chars)
-      + (b.searchable_pdf_url ? ' · searchable copy' : '');
+    $('#pageMeta').textContent = (b.lang ? (langLabel[b.lang] || b.lang) + ' · ' : '') + b.id + ' · ' + pageStatusText(c)
+      + ' · text & Add-to-eval-set follow the page currently in view';
     const links = $('#pageLinks'); clear(links);
+    const dt = el('a', '', 'Download full text (page numbers .txt)');
+    dt.href = bookTextUrl(b); dt.setAttribute('download', '');
+    links.appendChild(dt);
     if (b.reader_url) {
-      const a = el('a', '', 'Read in Maktaba (page ' + page + ')');
+      const a = el('a', '', 'Read in Maktaba');
       a.href = b.reader_url + (b.reader_url.includes('?') ? '&' : '?') + 'page=' + page;
       a.target = '_blank'; a.rel = 'noreferrer'; links.append(a);
     }
     if (b.searchable_pdf_url) {
-      const a = el('a', '', 'Open searchable PDF'); a.href = b.searchable_pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; links.append(a);
+      const a = el('a', '', 'Download searchable PDF'); a.href = b.searchable_pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; links.append(a);
     }
     if (b.pdf_url) {
-      const a = el('a', '', 'Open original PDF (untouched)'); a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; links.append(a);
+      const a = el('a', '', 'Original PDF'); a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; links.append(a);
     }
 
-    if (SITE === 'maktaba') {
-      frame.hidden = true; frame.src = 'about:blank'; noPdf.hidden = true;
-      img.hidden = false;
-      img.alt = (b.title || b.id) + ' page ' + page;
-      img.src = '/api/page-image?lang=' + encodeURIComponent(b.lang || '') + '&id=' + encodeURIComponent(b.id) + '&page=' + page;
-      img.onerror = () => {
-        img.hidden = true;
-        if (viewUrl) { frame.hidden = false; frame.src = viewUrl + '#page=' + page + '&view=FitH'; }
-        else { noPdf.hidden = false; noPdf.textContent = 'Page image is still rendering or no PDF is cached. Try opening the reader link above.'; }
-      };
-    } else if (viewUrl) {
-      if (img) img.hidden = true;
-      frame.hidden = false; noPdf.hidden = true;
-      frame.src = viewUrl + '#page=' + page + '&view=FitH';
-      frame.title = (b.title || b.id) + ' — page ' + page;
-    } else {
-      frame.hidden = true; frame.src = 'about:blank';
-      if (img) img.hidden = true;
-      noPdf.hidden = false;
-      noPdf.textContent = 'No local PDF is available for this book, so the page cannot be displayed here.';
-    }
+    const textBtn = $('#pageTextBtn');
+    if (textBtn) textBtn.onclick = () => { const p = currentPanelPage(); scrollToPage(p, false); showPageText(p); };
     const addBtn = $('#pageAddEvalBtn');
-    if (addBtn) addBtn.onclick = () => openQuickAdd(b, page);
+    if (addBtn) addBtn.onclick = () => {
+      const p = currentPanelPage();
+      scrollToPage(p, false);
+      openQuickAdd(state.panelBook || b, p);
+    };
     panel.hidden = false; backdrop.hidden = false;
     document.body.classList.add('panel-open');
+    buildPageScroll(b, page);
     $('#pageClose').focus();
+  }
+
+  function fetchPageText(b, page) {
+    const key = (b.lang || '') + '|' + b.id + '|' + page;
+    if (state.panelTextCache.has(key)) return state.panelTextCache.get(key);
+    const p = fetch(pageTextUrl(b, page), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then((res) => res.json().catch(() => ({})).then((data) => {
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        return data;
+      }))
+      .catch((err) => { state.panelTextCache.delete(key); throw err; });
+    state.panelTextCache.set(key, p);
+    return p;
+  }
+
+  function showPageText(page) {
+    const b = state.panelBook;
+    if (!b) return;
+    const p = Math.max(1, Math.min(state.panelTotal || 99999, Math.round(page)));
+    state.currentPanelPage = p;
+    state.panelTextPage = p;
+    $('#pageTextModal').hidden = false;
+    $('#ptTitle').textContent = 'Extracted text — page ' + p;
+    $('#ptTitle').dir = 'auto';
+    $('#ptMeta').textContent = 'Loading stored page text…';
+    $('#ptStatus').textContent = '';
+    $('#ptText').value = '';
+    $('#ptText').placeholder = 'Loading extracted text for page ' + p + '…';
+    $('#ptPrevBtn').disabled = p <= 1;
+    $('#ptNextBtn').disabled = Boolean(state.panelTotal && p >= state.panelTotal);
+    fetchPageText(b, p).then((d) => {
+      if (state.panelTextPage !== p || $('#pageTextModal').hidden) return;
+      const t = String(d.text || '');
+      $('#ptText').value = t;
+      $('#ptText').placeholder = t ? '' : 'No extracted text is stored for this page yet.';
+      const src = srcLabel(d.content_source || b.content_source);
+      $('#ptMeta').textContent = (b.title || b.id) + ' · page ' + (d.page || p) + (d.page_count ? ' of ' + d.page_count : '')
+        + ' · ' + (t ? fmt(t.length) + ' characters · ' + src : 'no stored text · ' + src)
+        + ' · copy with the Copy text button below';
+    }).catch((err) => {
+      if (state.panelTextPage !== p) return;
+      $('#ptMeta').textContent = 'Could not load extracted text: ' + err.message;
+      $('#ptText').placeholder = 'Failed to load extracted text.';
+    });
+  }
+
+  async function copyPanelText() {
+    const ta = $('#ptText'), st = $('#ptStatus');
+    const txt = ta ? (ta.value || '') : '';
+    if (!txt.trim()) { st.textContent = 'Nothing to copy on this page yet.'; return; }
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); ok = true; }
+    } catch (_) { ok = false; }
+    if (!ok) {
+      ta.focus(); ta.select();
+      try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    }
+    st.textContent = ok ? ('Copied ' + fmt(txt.length) + ' characters to clipboard ✓') : 'Select the text in the box and press Ctrl/Cmd+C to copy.';
+    if (ok) {
+      const btn = $('#ptCopyBtn');
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = 'Copy text'; }, 1800);
+    }
   }
 
   async function loadBookDetail(b) {
@@ -293,6 +514,11 @@
     }
     if (b.pdf_url) {
       const a = el('a', '', 'Original PDF'); a.href = b.pdf_url; a.target = '_blank'; a.rel = 'noreferrer'; actions.append(a);
+    }
+    if (b.present_pages > 0 || b.in_library) {
+      const dl = el('a', '', 'Extracted text (.txt, page-numbered)');
+      dl.href = bookTextUrl(b); dl.setAttribute('download', '');
+      actions.append(dl);
     }
     if (b.reader_url) {
       const root = el('a', '', 'Read in Maktaba'); root.href = b.reader_url; root.target = '_blank'; root.rel = 'noreferrer'; actions.append(root);
@@ -543,6 +769,7 @@
   /* ---------- Quick-add modal from page panel ---------- */
 
   async function openQuickAdd(book, page) {
+    closePageTextModal();
     state.quickAddBook = book; state.quickAddPage = page;
     try {
       const data = await fetchEval('GET', '/sets');
@@ -617,9 +844,34 @@
       }
       $('#pageClose').addEventListener('click', closePagePanel);
       $('#pageBackdrop').addEventListener('click', closePagePanel);
+      const pScroll = $('#pageScroll');
+      if (pScroll) pScroll.addEventListener('scroll', onPanelScroll, { passive: true });
+      const jumpInput = $('#pageJumpInput');
+      if (jumpInput) {
+        const doJump = (node) => {
+          const v = parseInt(node.value, 10);
+          if (Number.isFinite(v)) scrollToPage(v, true);
+        };
+        jumpInput.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); doJump(jumpInput); jumpInput.blur(); }
+        });
+        jumpInput.addEventListener('change', () => doJump(jumpInput));
+      }
+      $('#ptCloseBtn').addEventListener('click', closePageTextModal);
+      $('#pageTextModal').addEventListener('click', (ev) => { if (ev.target === $('#pageTextModal')) closePageTextModal(); });
+      $('#ptCopyBtn').addEventListener('click', copyPanelText);
+      $('#ptPrevBtn').addEventListener('click', () => {
+        const p = (state.panelTextPage || 2) - 1;
+        if (p >= 1) { scrollToPage(p, true); showPageText(p); }
+      });
+      $('#ptNextBtn').addEventListener('click', () => {
+        const p = (state.panelTextPage || 0) + 1;
+        if (!state.panelTotal || p <= state.panelTotal) { scrollToPage(p, true); showPageText(p); }
+      });
       document.addEventListener('keydown', (ev) => {
         if (ev.key !== 'Escape') return;
-        if (!$('#quickAddModal').hidden) $('#quickAddModal').hidden = true;
+        if (!$('#pageTextModal').hidden) closePageTextModal();
+        else if (!$('#quickAddModal').hidden) $('#quickAddModal').hidden = true;
         else if (!$('#evalItemModal').hidden) closeItemEditor();
         else closePagePanel();
       });
