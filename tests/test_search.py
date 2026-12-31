@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from ingest_library import init_library_db
-from maktaba.page_parser import OcrConfigError, check_ocr_config, parse_image
+from maktaba.page_parser import OcrConfigError, OcrRequestError, check_ocr_config, parse_image
 from maktaba.search import LibrarySearch, backfill, index_book, status
 
 
@@ -157,6 +157,33 @@ class PageParserTests(unittest.TestCase):
         user = body["messages"][1]["content"]
         self.assertTrue(user[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
         self.assertIn("Do not translate", body["messages"][0]["content"])
+
+    def test_parse_image_rejects_empty_truncated_response_without_paid_retries(self):
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                    "usage": {"completion_tokens": 4096},
+                }).encode("utf-8")
+
+        with mock.patch("maktaba.page_parser.urllib.request.urlopen", return_value=_Resp()) as urlopen:
+            with self.assertRaises(OcrRequestError):
+                parse_image(self.img, model="test-vlm", backend="openai-compatible", base_url=self.base,
+                            max_attempts=3, reasoning_effort="none")
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_parse_image_forwards_reasoning_effort(self):
+        parse_image(self.img, model="test-vlm", backend="openai-compatible", base_url=self.base,
+                    max_attempts=1, reasoning_effort="none")
+        body = _FakeOcrHandler.requests[0][1]
+        self.assertEqual(body["reasoning_effort"], "none")
+        self.assertEqual(body["max_tokens"], 8192)
 
     def test_missing_openrouter_key_is_reported(self):
         with mock.patch.dict(os.environ, {"MAKTABA_OCR_KEY_FILE": str(self.tmp / "missing.key"),

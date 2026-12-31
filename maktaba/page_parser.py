@@ -114,9 +114,10 @@ def parse_image(
     backend: Optional[str] = None,
     base_url: Optional[str] = None,
     extra_prompt: str = "",
-    max_tokens: int = 4096,
+    max_tokens: int = 8192,
     timeout: float = 120.0,
     max_attempts: int = 3,
+    reasoning_effort: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Send one page image to the configured VLM and return the transcription."""
     image_path = Path(image_path)
@@ -143,6 +144,8 @@ def parse_image(
         "temperature": 0,
         "max_tokens": int(max_tokens),
     }
+    if reasoning_effort:
+        body["reasoning_effort"] = str(reasoning_effort)
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if cfg["api_key"]:
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
@@ -165,12 +168,21 @@ def parse_image(
                 raise OcrRequestError("provider returned no choices")
             message = choices[0].get("message") or {}
             text = _clean_response_text(message.get("content"))
+            finish_reason = choices[0].get("finish_reason")
+            if finish_reason == "length":
+                # Reasoning models can burn the whole max_tokens budget before
+                # emitting transcription; never silently ingest empty pages.
+                raise OcrRequestError(
+                    f"OCR response truncated (finish_reason=length, max_tokens={int(max_tokens)})"
+                )
+            if not text:
+                raise OcrRequestError("OCR provider returned empty transcription")
             return {
                 "text": text,
                 "model": cfg["model"],
                 "backend": cfg["backend"],
                 "usage": parsed.get("usage"),
-                "finish_reason": choices[0].get("finish_reason"),
+                "finish_reason": finish_reason,
                 "latency_s": round(time.time() - t0, 3),
                 "attempts": attempt,
                 "image": str(image_path),
@@ -186,6 +198,8 @@ def parse_image(
                 raise OcrRequestError(last_error) from exc
         except OcrRequestError as exc:
             last_error = str(exc)
+            if last_error.startswith("OCR response truncated") or last_error.startswith("OCR provider returned empty"):
+                break
         except Exception as exc:
             last_error = f"{type(exc).__name__}: {exc}"
         if attempt < max_attempts:
@@ -270,9 +284,10 @@ def parse_pdf(
     model: Optional[str] = None,
     backend: Optional[str] = None,
     base_url: Optional[str] = None,
-    max_tokens: int = 4096,
+    max_tokens: int = 8192,
     first_page: Optional[int] = None,
     last_page: Optional[int] = None,
+    reasoning_effort: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     pages = rasterize_pdf(
         pdf_path, pages_dir, dpi=dpi, max_dim=max_dim, max_pages=max_pages,
@@ -284,6 +299,7 @@ def parse_pdf(
     def work(idx: int, page_path: Path) -> None:
         res = parse_image(
             page_path, model=model, backend=backend, base_url=base_url, max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
         )
         res["page"] = idx
         res["image"] = str(page_path)

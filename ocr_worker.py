@@ -210,6 +210,7 @@ def process_ocr_task(
                 max_dim=args.page_max_dim, workers=args.page_concurrency,
                 model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
                 max_tokens=args.max_tokens, first_page=page_start, last_page=page_end,
+                reasoning_effort=args.reasoning_effort or None,
             )
             actual_page_nos = list(range(page_start, page_start + len(results)))
         else:
@@ -217,7 +218,7 @@ def process_ocr_task(
                 pdf_path, pages_dir, max_pages=args.max_pages, dpi=args.page_dpi,
                 max_dim=args.page_max_dim, workers=args.page_concurrency,
                 model=args.model or None, backend=args.backend or None, base_url=args.base_url or None,
-                max_tokens=args.max_tokens,
+                max_tokens=args.max_tokens, reasoning_effort=args.reasoning_effort or None,
             )
             actual_page_nos = list(range(1, len(results) + 1))
             page_start = 1
@@ -230,7 +231,10 @@ def process_ocr_task(
         pages_out.mkdir(parents=True, exist_ok=True)
         pages_text: List[str] = []
         for res, actual_no in zip(results, actual_page_nos):
-            pages_text.append(normalize_text(res.get("text") or ""))
+            page_text = normalize_text(res.get("text") or "")
+            if page_text.strip().upper() in ("[BLANK]", "[UNREADABLE]"):
+                page_text = ""
+            pages_text.append(page_text)
             image_path = Path(res.get("image") or "")
             if image_path.is_file():
                 image_path.replace(pages_out / f"page-{actual_no:04d}.jpg")
@@ -386,7 +390,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--page-max-dim", type=int, default=1400)
     parser.add_argument("--page-concurrency", type=int, default=2)
     parser.add_argument("--max-per-source", type=int, default=2)
-    parser.add_argument("--max-tokens", type=int, default=4096)
+    parser.add_argument("--max-tokens", type=int, default=8192)
+    parser.add_argument("--reasoning-effort", default=os.environ.get("MAKTABA_OCR_REASONING_EFFORT", "none"))
     parser.add_argument("--model", default=os.environ.get("MAKTABA_OCR_MODEL", ""))
     parser.add_argument("--backend", default=os.environ.get("MAKTABA_OCR_BACKEND", ""))
     parser.add_argument("--base-url", default=os.environ.get("MAKTABA_OCR_BASE_URL", ""))
