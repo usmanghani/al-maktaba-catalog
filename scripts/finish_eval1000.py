@@ -49,21 +49,21 @@ def labeled_count() -> tuple[int, int]:
 
 
 def git_commit_push(paths: list[str], msg: str) -> None:
-    sh(["git", "-C", str(REPO), "add", *paths], timeout=120)
-    # Only commit if there are staged changes for these paths
-    r = subprocess.run(["git", "-C", str(REPO), "diff", "--cached", "--quiet", "--", *paths], check=False)
+    G = ["git", "-c", f"safe.directory={REPO}", "-C", str(REPO)]
+    sh([*G, "add", "--", *paths], timeout=120)
+    r = subprocess.run([*G, "diff", "--cached", "--quiet", "--", *paths], check=False)
     if r.returncode != 0:
         sh([
-            "git", "-C", str(REPO), "-c", "user.name=usmanghani",
+            *G, "-c", "user.name=usmanghani",
             "-c", "user.email=usmanghani@users.noreply.github.com", "commit", "-q", "-m", msg,
         ], timeout=120)
     for attempt in range(4):
-        p = subprocess.run(["git", "-C", str(REPO), "push", "origin", "main"], capture_output=True, text=True, timeout=180)
+        p = subprocess.run([*G, "push", "origin", "main"], capture_output=True, text=True, timeout=180)
         if p.returncode == 0:
             print("git push OK:", msg, flush=True)
             return
         print("git push retry:", p.stderr[-200:], flush=True)
-        subprocess.run(["git", "-C", str(REPO), "pull", "--rebase", "--autostash", "origin", "main"], capture_output=True, text=True, timeout=120)
+        subprocess.run([*G, "pull", "--rebase", "--autostash", "origin", "main"], capture_output=True, text=True, timeout=120)
         time.sleep(10)
 
 

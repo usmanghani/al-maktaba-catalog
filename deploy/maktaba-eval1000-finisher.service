@@ -6,7 +6,9 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-User=root
+User=ec2-user
+Group=ec2-user
+Environment=HOME=/home/ec2-user
 ExecStart=/usr/bin/python3.12 -u /data/work/al-maktaba-catalog/scripts/finish_eval1000.py
 Restart=on-failure
 RestartSec=30
