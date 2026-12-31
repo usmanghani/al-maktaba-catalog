@@ -3,7 +3,7 @@
   "name": "maktaba-ocr-stratified-48-v1",
   "created_at": "2026-12-31T02:32:21Z",
   "description": "Stratified held-out OCR evaluation set: 48 pages from 48 distinct library books (12 per language: ar, ur, hi, en) stratified by Hijri work era (early H1-6, classical H7-10, later H11-15, unclassified) and page role (prose, mid-body, end apparatus), diverse source families and text-layer/raster PDF types. Held out from the 11-page hill-climb pilot; transcribed by Claude Opus 5.6 teacher.",
-  "teacher_model": "anthropic/claude-opus-5-6:high",
+  "teacher_model": "claude-opus-5-6",
   "student_model": "deepseek/deepseek-v4.1-flash-1017",
   "strata": {
     "languages": [
@@ -50,7 +50,10 @@
       "s3_key": "library/ur/tasawwuf/GhunyatAl-talibeenUrduTranslation-f627e950/book.pdf",
       "image": "images/ur_early_h1_6_prose_3ef8b0.jpg",
       "reference": "references/ur_early_h1_6_prose_3ef8b0.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "64b790556ce2f8a928230fa06410b85a328ebefa682b784bacc91c8a62802370",
+      "reference_chars": 1877
     },
     {
       "id": "ur_early_h1_6_mid_body_7e4623",
@@ -74,7 +77,10 @@
       "s3_key": "library/ur/tasawwuf/Mukashifat-ul-quloobByImamGhazaliurduTranslation-17fc6ee6/book.pdf",
       "image": "images/ur_early_h1_6_mid_body_7e4623.jpg",
       "reference": "references/ur_early_h1_6_mid_body_7e4623.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "7db3c81efadaca4983183bd3ea9f74fcc6d61d52c448ea79a2a140f08132517e",
+      "reference_chars": 1765
     },
     {
       "id": "ur_early_h1_6_end_apparatus_6be708",
@@ -98,7 +104,10 @@
       "s3_key": "library/ur/tarajim/dawateislami_faizan-e-imam-ahmed-bin-hanbal-7f9a1397/book.pdf",
       "image": "images/ur_early_h1_6_end_apparatus_6be708.jpg",
       "reference": "references/ur_early_h1_6_end_apparatus_6be708.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "daf50beb0e49916eb89284a86878102a711b54d1ff749d407813181b9670466b",
+      "reference_chars": 1350
     },
     {
       "id": "ur_classical_h7_10_prose_011646",
@@ -122,7 +131,10 @@
       "s3_key": "library/ur/naat/aswajabooks_2025-09-burdatul-madih-al-mubarokah-da94f974/book.pdf",
       "image": "images/ur_classical_h7_10_prose_011646.jpg",
       "reference": "references/ur_classical_h7_10_prose_011646.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "ff2aa66f4d2a812725980520c5814a5a27b4479621df1dd786d0103bd2d76fc9",
+      "reference_chars": 1472
     },
     {
       "id": "ur_classical_h7_10_mid_body_38ea4c",
@@ -146,7 +158,10 @@
       "s3_key": "library/ur/fiqh/aswajabooks_2025-07-al-ushul-wad-dlowabith-c6a8a5a1/book.pdf",
       "image": "images/ur_classical_h7_10_mid_body_38ea4c.jpg",
       "reference": "references/ur_classical_h7_10_mid_body_38ea4c.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "d7329f01657bf8b0aead1560afe8af93729b0004d027feef63af569f33c69cc2",
+      "reference_chars": 970
     },
     {
       "id": "ur_classical_h7_10_end_apparatus_b051cd",
@@ -170,7 +185,10 @@
       "s3_key": "library/ur/usul_hadith/gdrive_1Gayh29HY_58amRGgHjidj76WA7yT94pr-e4f57947/book.pdf",
       "image": "images/ur_classical_h7_10_end_apparatus_b051cd.jpg",
       "reference": "references/ur_classical_h7_10_end_apparatus_b051cd.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "89b0564dd0737fd53195d4146813394eaebcbc2c5b626c408a0480e769fa7978",
+      "reference_chars": 1574
     },
     {
       "id": "ur_later_h11_15_prose_8812af",
@@ -194,7 +212,10 @@
       "s3_key": "library/ur/fatawa/alahazratnetwork_29654-f1e82cbb/book.pdf",
       "image": "images/ur_later_h11_15_prose_8812af.jpg",
       "reference": "references/ur_later_h11_15_prose_8812af.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "ef75e539c7c83bde7cf938e1b0d54cf6625f6bd1c05863e716a6edc125cb3f9f",
+      "reference_chars": 1607
     },
     {
       "id": "ur_later_h11_15_mid_body_2015d4",
@@ -218,7 +239,10 @@
       "s3_key": "library/ur/fatawa/alahazratnetwork_29848-57a6799c/book.pdf",
       "image": "images/ur_later_h11_15_mid_body_2015d4.jpg",
       "reference": "references/ur_later_h11_15_mid_body_2015d4.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "906d52cbbd6be36bba1765da5b734ca041b0470fddc8d5fd306f6ae9a0c0675f",
+      "reference_chars": 2692
     },
     {
       "id": "ur_later_h11_15_end_apparatus_e04888",
@@ -242,7 +266,10 @@
       "s3_key": "library/ur/fatawa/dawateislami_fatawa-razawiyya-jild-13-12b8f81e/book.pdf",
       "image": "images/ur_later_h11_15_end_apparatus_e04888.jpg",
       "reference": "references/ur_later_h11_15_end_apparatus_e04888.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "c6315bbcf56a1920dc50477f01a87f22954bd01136ed1586c977926dcd129975",
+      "reference_chars": 2148
     },
     {
       "id": "ur_unclassified_prose_b4e149",
@@ -266,7 +293,10 @@
       "s3_key": "library/ur/tafsir/quran-urdu-translation-tafsir-99a89707/book.pdf",
       "image": "images/ur_unclassified_prose_b4e149.jpg",
       "reference": "references/ur_unclassified_prose_b4e149.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "4ba1f2fa77e8bd8288b185d9105e262855abf9a54424b619ab488cc2451c861d",
+      "reference_chars": 2674
     },
     {
       "id": "ur_unclassified_mid_body_bf8834",
@@ -290,7 +320,10 @@
       "s3_key": "library/ur/tarajim/dawateislami_allah-pak-se-mulaqat-ka-shoq-943c2fb5/book.pdf",
       "image": "images/ur_unclassified_mid_body_bf8834.jpg",
       "reference": "references/ur_unclassified_mid_body_bf8834.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "5a6318f8dfb632bfbb93e4bf3c8d8b7b77460660d99e2657494b9300047de1df",
+      "reference_chars": 1418
     },
     {
       "id": "ur_unclassified_end_apparatus_01af1a",
@@ -314,7 +347,10 @@
       "s3_key": "library/ur/azkar/dawateislami_gharelo-jhagron-ka-ilaj-f540acc9/book.pdf",
       "image": "images/ur_unclassified_end_apparatus_01af1a.jpg",
       "reference": "references/ur_unclassified_end_apparatus_01af1a.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "105a4b73d1c265a888143c43cf30a8b7f48911bf6622820137a41458aa557f5a",
+      "reference_chars": 1657
     },
     {
       "id": "ar_early_h1_6_prose_bc9d1a",
@@ -338,7 +374,10 @@
       "s3_key": "library/ar/tasawwuf/dawateislami_keemiya-e-saadat-22ada9be/book.pdf",
       "image": "images/ar_early_h1_6_prose_bc9d1a.jpg",
       "reference": "references/ar_early_h1_6_prose_bc9d1a.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "390ec784b36bc8d042b823a4d084ce246fc36628f2b1ce392008fc559a7228da",
+      "reference_chars": 718
     },
     {
       "id": "ar_early_h1_6_mid_body_0f1ab1",
@@ -362,7 +401,10 @@
       "s3_key": "library/ar/fiqh/aswajabooks_2025-06-taqdimu-madzhabis-syafii-ala-sairil-madzahib-ce31cae7/book.pdf",
       "image": "images/ar_early_h1_6_mid_body_0f1ab1.jpg",
       "reference": "references/ar_early_h1_6_mid_body_0f1ab1.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "688f9624abd23820b0ba8d68d1d56ebdad0eb4d882287f39cd4c547e4fb4027f",
+      "reference_chars": 1691
     },
     {
       "id": "ar_early_h1_6_end_apparatus_69074a",
@@ -386,7 +428,10 @@
       "s3_key": "library/ar/other/aswajabooks_2025-05-kimiyaus-saadah-49452e63/book.pdf",
       "image": "images/ar_early_h1_6_end_apparatus_69074a.jpg",
       "reference": "references/ar_early_h1_6_end_apparatus_69074a.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "8cac663d83160a002e69c2023c7bb086b73e966f809eedac2b2d080ebab5803d",
+      "reference_chars": 736
     },
     {
       "id": "ar_classical_h7_10_prose_3e5404",
@@ -410,7 +455,10 @@
       "s3_key": "library/ar/tafsir/aswajabooks_2025-06-fathul-jalil-li-abdidz-dzalil-risalah-fi-tafsiri-q-01750454/book.pdf",
       "image": "images/ar_classical_h7_10_prose_3e5404.jpg",
       "reference": "references/ar_classical_h7_10_prose_3e5404.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "548635e131b93c54421fe5887b6ef4d9704db087878df96ea12e3c67c77613a9",
+      "reference_chars": 886
     },
     {
       "id": "ar_classical_h7_10_mid_body_ba3513",
@@ -434,7 +482,10 @@
       "s3_key": "library/ar/tareekh/dawateislami_ashmarii-fi-ilmit-takheer-0414d311/book.pdf",
       "image": "images/ar_classical_h7_10_mid_body_ba3513.jpg",
       "reference": "references/ar_classical_h7_10_mid_body_ba3513.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "1170b2a5687b37e0f4e121b4af952c04e21bf4b8627f107d20ffa43c0f9d7cea",
+      "reference_chars": 489
     },
     {
       "id": "ar_classical_h7_10_end_apparatus_4d26e6",
@@ -458,7 +509,10 @@
       "s3_key": "library/ar/quran/aswajabooks_2025-06-al-muqoddimah-al-jazariyyah-fi-ma-yajibu-ala-qorii-b63512fd/book.pdf",
       "image": "images/ar_classical_h7_10_end_apparatus_4d26e6.jpg",
       "reference": "references/ar_classical_h7_10_end_apparatus_4d26e6.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "bb0b6ab91015a038962efa0b1fc14f84a886c32eabf8ac4589a125d80113cc32",
+      "reference_chars": 823
     },
     {
       "id": "ar_later_h11_15_prose_37ea7a",
@@ -482,7 +536,10 @@
       "s3_key": "library/ar/fatawa/alahazratnetwork_29320-e378223b/book.pdf",
       "image": "images/ar_later_h11_15_prose_37ea7a.jpg",
       "reference": "references/ar_later_h11_15_prose_37ea7a.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "316a99d451738a9c536ee47de5a3e29b114a8464f941758ecce6acf6592688f8",
+      "reference_chars": 1469
     },
     {
       "id": "ar_later_h11_15_mid_body_7c4959",
@@ -506,7 +563,10 @@
       "s3_key": "library/ar/hadith/alahazratnetwork_27296-d4c9a4bf/book.pdf",
       "image": "images/ar_later_h11_15_mid_body_7c4959.jpg",
       "reference": "references/ar_later_h11_15_mid_body_7c4959.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "4974fa285c43b79105aaae7123890d866f6b81a875952db20f3a5882f5716a09",
+      "reference_chars": 1324
     },
     {
       "id": "ar_later_h11_15_end_apparatus_d44bb1",
@@ -530,7 +590,10 @@
       "s3_key": "library/ar/fatawa/alahazratnetwork_28080-5b4d2756/book.pdf",
       "image": "images/ar_later_h11_15_end_apparatus_d44bb1.jpg",
       "reference": "references/ar_later_h11_15_end_apparatus_d44bb1.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "7ec6f468fafcea2972a49d81e7eb36ac53d9589ca2f6523ca77be98cbd545515",
+      "reference_chars": 2035
     },
     {
       "id": "ar_unclassified_prose_cb64bd",
@@ -554,7 +617,10 @@
       "s3_key": "library/ar/quran/dawateislami_al-quran-ul-kareem-mushaf-ul-madina-juz-22-85118f86/book.pdf",
       "image": "images/ar_unclassified_prose_cb64bd.jpg",
       "reference": "references/ar_unclassified_prose_cb64bd.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "1be4b87cb406c35e196d19640fc91a554bbff0586526ecc4a580cb39d7d7025d",
+      "reference_chars": 1338
     },
     {
       "id": "ar_unclassified_mid_body_94567c",
@@ -578,7 +644,10 @@
       "s3_key": "library/ar/quran/dawateislami_al-quran-ul-kareem-mushaf-ul-madina-juz-28-71b053b1/book.pdf",
       "image": "images/ar_unclassified_mid_body_94567c.jpg",
       "reference": "references/ar_unclassified_mid_body_94567c.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "fe9f821a1ddb56f452d90b6b54ea20b8aa337f70cfd273962e1c7947e2628b70",
+      "reference_chars": 1586
     },
     {
       "id": "ar_unclassified_end_apparatus_149263",
@@ -602,7 +671,10 @@
       "s3_key": "library/ar/seerah/aswajabooks_2025-08-ad-dliyaul-lami-bi-dzikri-maulidin-nabiyyis-syafi-c49ea1fd/book.pdf",
       "image": "images/ar_unclassified_end_apparatus_149263.jpg",
       "reference": "references/ar_unclassified_end_apparatus_149263.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "b098c8b3713f643ab7a4a0f61cc1e3aa5ed039f3789b9f122391ec4310a247fc",
+      "reference_chars": 547
     },
     {
       "id": "hi_early_h1_6_prose_b03294",
@@ -626,7 +698,10 @@
       "s3_key": "library/hi/other/dawateislami_imam-malik-ka-ishq-e-madina-9a205172/book.pdf",
       "image": "images/hi_early_h1_6_prose_b03294.jpg",
       "reference": "references/hi_early_h1_6_prose_b03294.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "a94a8afe33b480cd22db94c22b7ced228fdcfd00462fe504a06b92a29d516048",
+      "reference_chars": 1466
     },
     {
       "id": "hi_early_h1_6_mid_body_93a747",
@@ -650,7 +725,10 @@
       "s3_key": "library/hi/hadith/sahihbukharisharifhindidawoodraazselectedpagevol7-07b8554b/book.pdf",
       "image": "images/hi_early_h1_6_mid_body_93a747.jpg",
       "reference": "references/hi_early_h1_6_mid_body_93a747.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "cad92df8fa4f849e2edcef03e629c2369ef0836307799a0458a9c4212caef7d3",
+      "reference_chars": 3225
     },
     {
       "id": "hi_early_h1_6_end_apparatus_8733f7",
@@ -674,7 +752,10 @@
       "s3_key": "library/hi/tarajim/dawateislami_imam-abu-hanifa-ka-husne-sulook-23c1c201/book.pdf",
       "image": "images/hi_early_h1_6_end_apparatus_8733f7.jpg",
       "reference": "references/hi_early_h1_6_end_apparatus_8733f7.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "6ebeec37f9f7671f0a1bd7ca91c75194054bdd2ab7409c4b446c3cbce64985a9",
+      "reference_chars": 1425
     },
     {
       "id": "hi_classical_h7_10_prose_e0f810",
@@ -698,7 +779,10 @@
       "s3_key": "library/hi/tafsir/6-s.-045-114-ibn-kathir-quran-f3b24c33/book.pdf",
       "image": "images/hi_classical_h7_10_prose_e0f810.jpg",
       "reference": "references/hi_classical_h7_10_prose_e0f810.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "541fe99d2f75ce94806c65270e503a2ac5e0e2f08e882c2f63bb5b3e254f65bb",
+      "reference_chars": 2916
     },
     {
       "id": "hi_later_h11_15_prose_89e32b",
@@ -722,7 +806,10 @@
       "s3_key": "library/hi/fatawa/alahazratnetwork_27441-39af356c/book.pdf",
       "image": "images/hi_later_h11_15_prose_89e32b.jpg",
       "reference": "references/hi_later_h11_15_prose_89e32b.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "51b721d8e4b290215639ed4163dc323472bfde2d37527348080747fafa93dbbf",
+      "reference_chars": 1584
     },
     {
       "id": "hi_later_h11_15_mid_body_0c462d",
@@ -746,7 +833,10 @@
       "s3_key": "library/hi/tafsir/dawateislami_92-perles-de-sagesse-de-tafsir-nur-al-irfan-65a26a08/book.pdf",
       "image": "images/hi_later_h11_15_mid_body_0c462d.jpg",
       "reference": "references/hi_later_h11_15_mid_body_0c462d.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "3308425186ae6fcc439fd1e1dd25842beb321d492d46f68accaf9d24de3b7cc9",
+      "reference_chars": 1551
     },
     {
       "id": "hi_later_h11_15_end_apparatus_bc59e5",
@@ -770,7 +860,10 @@
       "s3_key": "library/hi/tarajim/dawateislami_tazkira-e-imam-ahmad-raza-30eee28f/book.pdf",
       "image": "images/hi_later_h11_15_end_apparatus_bc59e5.jpg",
       "reference": "references/hi_later_h11_15_end_apparatus_bc59e5.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "963c8a464935847f96e3e1a63e0e7dd7b6620a2021609b4083b2a2b019aa1f2e",
+      "reference_chars": 1388
     },
     {
       "id": "hi_unclassified_prose_09e12a",
@@ -794,7 +887,10 @@
       "s3_key": "library/hi/other/dawateislami_sharab-ki-bottle-4048f5b5/book.pdf",
       "image": "images/hi_unclassified_prose_09e12a.jpg",
       "reference": "references/hi_unclassified_prose_09e12a.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "f1bff3ca646b3f4929e57f758e4cf7daf15509d068c6523d054a0ebebce5b50e",
+      "reference_chars": 1867
     },
     {
       "id": "hi_unclassified_mid_body_993bf8",
@@ -818,7 +914,10 @@
       "s3_key": "library/hi/other/dawateislami_jannat-ki-nematen-qist-4-19ef8202/book.pdf",
       "image": "images/hi_unclassified_mid_body_993bf8.jpg",
       "reference": "references/hi_unclassified_mid_body_993bf8.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "4bd8cb9c44362a3c55d124e7faff9f3b855894653bf590ed263fde2ebe3da54a",
+      "reference_chars": 1717
     },
     {
       "id": "hi_unclassified_end_apparatus_b67e9f",
@@ -842,7 +941,10 @@
       "s3_key": "library/hi/other/dawateislami_bachon-ki-tarbiyat-kab-aur-kaisay-ki-jaye-c868e1e2/book.pdf",
       "image": "images/hi_unclassified_end_apparatus_b67e9f.jpg",
       "reference": "references/hi_unclassified_end_apparatus_b67e9f.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "41cd0cae9793e761600f857238b8f02754d124593a6e3470e9481994abd513b9",
+      "reference_chars": 1608
     },
     {
       "id": "hi_unclassified_mid_body_afbadc",
@@ -866,7 +968,10 @@
       "s3_key": "library/hi/other/dawateislami_jinnat-kay-baray-mein-sawal-jawab-612a6d95/book.pdf",
       "image": "images/hi_unclassified_mid_body_afbadc.jpg",
       "reference": "references/hi_unclassified_mid_body_afbadc.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "e1e4f5a02b956c3e0b27cdb6f9648520baf6975333e4b935125577e018124b48",
+      "reference_chars": 1458
     },
     {
       "id": "hi_unclassified_end_apparatus_75923f",
@@ -890,7 +995,10 @@
       "s3_key": "library/hi/other/dawateislami_betay-ki-wasiyat-7431a3f4/book.pdf",
       "image": "images/hi_unclassified_end_apparatus_75923f.jpg",
       "reference": "references/hi_unclassified_end_apparatus_75923f.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "0a2c145af1a7a48c14cda4e3bdec3352fecdee7752e762b885475b510578b776",
+      "reference_chars": 1492
     },
     {
       "id": "en_early_h1_6_prose_0ba1f2",
@@ -914,7 +1022,10 @@
       "s3_key": "library/en/other/QushayriRisala-0d78b9a6/book.pdf",
       "image": "images/en_early_h1_6_prose_0ba1f2.jpg",
       "reference": "references/en_early_h1_6_prose_0ba1f2.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "fe39aa83ef1c9663be2a03e635eb4fe59b0f21508986346817b1c049decbb784",
+      "reference_chars": 2764
     },
     {
       "id": "en_early_h1_6_mid_body_7d1e90",
@@ -938,7 +1049,10 @@
       "s3_key": "library/en/tarajim/dawateislami_abd-al-qadir-love-for-sacred-knowledge-dc918cbe/book.pdf",
       "image": "images/en_early_h1_6_mid_body_7d1e90.jpg",
       "reference": "references/en_early_h1_6_mid_body_7d1e90.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "0e65fa60ba6d1f1f8c942e46c0ab3c6951b6c339fd0c16ad6a61b8362cf18261",
+      "reference_chars": 948
     },
     {
       "id": "en_early_h1_6_end_apparatus_9a628a",
@@ -962,7 +1076,10 @@
       "s3_key": "library/en/tarajim/dawateislami_the-discourses-of-shaykh-abd-al-qadir-al-jilani-ea727797/book.pdf",
       "image": "images/en_early_h1_6_end_apparatus_9a628a.jpg",
       "reference": "references/en_early_h1_6_end_apparatus_9a628a.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "93076bffb871a154d9a09354bcb11042c28a05ad73994c95f89e8625da56e61f",
+      "reference_chars": 1187
     },
     {
       "id": "en_classical_h7_10_prose_30337b",
@@ -986,7 +1103,10 @@
       "s3_key": "library/en/hadith/FathAlBariExcerptInEnglish-acb4c081/book.pdf",
       "image": "images/en_classical_h7_10_prose_30337b.jpg",
       "reference": "references/en_classical_h7_10_prose_30337b.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "df847e475b3aaf8e6c4baff2a1167d74e0232375640816062d22bc5635617627",
+      "reference_chars": 967
     },
     {
       "id": "en_classical_h7_10_mid_body_c75474",
@@ -1010,7 +1130,10 @@
       "s3_key": "library/en/tasawwuf/RUMITheMathnawiVol3Vol4-e73599d6/book.pdf",
       "image": "images/en_classical_h7_10_mid_body_c75474.jpg",
       "reference": "references/en_classical_h7_10_mid_body_c75474.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "95f326899b9fa147d4fab7fc5cb24d5a4a1a1a286c38c6ff0418e68199f424ff",
+      "reference_chars": 3105
     },
     {
       "id": "en_classical_h7_10_end_apparatus_dec4a9",
@@ -1034,7 +1157,10 @@
       "s3_key": "library/en/other/dawateislami_one-moment-of-silence-brings-a-hundred-comforts-d7ea41b4/book.pdf",
       "image": "images/en_classical_h7_10_end_apparatus_dec4a9.jpg",
       "reference": "references/en_classical_h7_10_end_apparatus_dec4a9.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "d33999f1eeaf03dc5ac1de90435e94a17ed02c47aed1ef690fbfce145c989a94",
+      "reference_chars": 1644
     },
     {
       "id": "en_later_h11_15_prose_0c76f3",
@@ -1058,7 +1184,10 @@
       "s3_key": "library/en/tafsir/dawateislami_77-pearls-of-wisdom-from-tafsir-nur-al-irfan-eae5d34a/book.pdf",
       "image": "images/en_later_h11_15_prose_0c76f3.jpg",
       "reference": "references/en_later_h11_15_prose_0c76f3.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "c197b986a0774a336d4c88f5f0273b3175b32b4ad509ab0aa6e68aab7a292dff",
+      "reference_chars": 1499
     },
     {
       "id": "en_later_h11_15_mid_body_fb2f39",
@@ -1082,7 +1211,10 @@
       "s3_key": "library/en/tarajim/dawateislami_25-sayings-of-imam-ahmad-raza-khan-b28d1534/book.pdf",
       "image": "images/en_later_h11_15_mid_body_fb2f39.jpg",
       "reference": "references/en_later_h11_15_mid_body_fb2f39.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "9748f55105d0590c026725899e6c04dcb6fb9338dffb8029a4d385dc0ea26d88",
+      "reference_chars": 528
     },
     {
       "id": "en_later_h11_15_end_apparatus_c2bf0d",
@@ -1106,7 +1238,10 @@
       "s3_key": "library/en/hadith/alahazratnetwork_32407-9e81d977/book.pdf",
       "image": "images/en_later_h11_15_end_apparatus_c2bf0d.jpg",
       "reference": "references/en_later_h11_15_end_apparatus_c2bf0d.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "9e5f11f52666b522f841dce192eaba15a2914e1221c2cad5dc6c80358fb97bcf",
+      "reference_chars": 1549
     },
     {
       "id": "en_unclassified_prose_453385",
@@ -1130,7 +1265,10 @@
       "s3_key": "library/en/other/dawateislami_blessings-of-dawat-e-islami-sep-2023-9f14faac/book.pdf",
       "image": "images/en_unclassified_prose_453385.jpg",
       "reference": "references/en_unclassified_prose_453385.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "9c23b9fd0c6569d40b910ee386a49cb6b49162e0012e9de9a9f38544b694d6e4",
+      "reference_chars": 1109
     },
     {
       "id": "en_unclassified_mid_body_9107d7",
@@ -1154,7 +1292,10 @@
       "s3_key": "library/en/other/dawateislami_103-sunnahs-and-manners-da1bbf6e/book.pdf",
       "image": "images/en_unclassified_mid_body_9107d7.jpg",
       "reference": "references/en_unclassified_mid_body_9107d7.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "a6095f9dd7519a8057f6052f484b1c85662e7508eefa9e46e84f623a194a2235",
+      "reference_chars": 1140
     },
     {
       "id": "en_unclassified_end_apparatus_18eaab",
@@ -1178,7 +1319,11 @@
       "s3_key": "library/en/quran/archivefile_en_FreeIslamicBooks-QuranAndSunnahSalaf_8d44d0562a-38278207/book.pdf",
       "image": "images/en_unclassified_end_apparatus_18eaab.jpg",
       "reference": "references/en_unclassified_end_apparatus_18eaab.txt",
-      "reference_source": "pending Opus 5.6 teacher"
+      "reference_source": "Opus 5.6 teacher transcription (claude-opus-5-6 via Anthropic OAuth)",
+      "reference_model": "claude-opus-5-6",
+      "reference_sha256": "54fd87c4fef71733cab82bde576c4bc3eddb4563121d261306c1e226dbad9464",
+      "reference_chars": 832
     }
-  ]
+  ],
+  "teacher_labelled_pages": 48
 }

@@ -455,6 +455,14 @@
     bodyEl.appendChild(tags);
     const excerpt = (item.reference_text || '').replace(/\s+/g, ' ').trim();
     if (excerpt) { const p = el('p', 'eval-ref-excerpt', excerpt.slice(0, 320)); p.dir = 'auto'; bodyEl.appendChild(p); }
+    if (item.metrics && Object.keys(item.metrics).length) {
+      const m = item.metrics;
+      const bits = [];
+      if (m.baseline_cer != null) bits.push('Baseline CER ' + Number(m.baseline_cer).toFixed(3));
+      if (m.strips_cer != null) bits.push('4-strip CER ' + Number(m.strips_cer).toFixed(3));
+      if (!bits.length) bits.push('metrics: ' + Object.keys(m).join(', '));
+      bodyEl.appendChild(el('p', 'eval-note', bits.join(' · ')));
+    }
     if (item.notes) bodyEl.appendChild(el('p', 'eval-note', 'Note: ' + item.notes));
     const actions = el('div', 'actions');
     const editB = el('button', 'btn-primary-small', 'Edit / reference');

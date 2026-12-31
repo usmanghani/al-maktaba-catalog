@@ -194,8 +194,12 @@ components run as enabled systemd services (`deploy/`):
   frontier + top-two selection; requires OpenRouter key). Run `python3 benchmark_ocr.py`.
   Results committed in `eval/ocr_benchmark/results/latest.{json,md}`:
   quality leader **`deepseek/deepseek-v4.1-flash-1017`** (CER 0.1342, $0.0007/page) and runner-up
-  **`deepseek/deepseek-v4.1-flash-1214`** (CER 0.2205). OCR workers remain on the benchmark winner
-  `deepseek/deepseek-v4.1-flash-1017` with `max_tokens=16384` and `reasoning_effort=none`.
+  **`deepseek/deepseek-v4.1-flash-1214`** (CER 0.2205). OCR workers use
+  `deepseek/deepseek-v4.1-flash-1017` with `max_tokens=16384`, `reasoning_effort=none` and
+  **4-strip 2x preprocessing** (`--strips 4`). Validated on a 48-page held-out stratified set
+  transcribed by Opus 5.6 (`eval/ocr_stratified/`): mean CER fell 0.3095 → 0.1564 (−49.5%), mean
+  WER 0.3724 → 0.2294, failed pages 2 → 0. OpenRouter spend for teacher labeling was $0 (uses the
+  harness Anthropic OAuth login via `scripts/teacher_opus_eval.py`).
 - Copyability eval set + benchmark: `eval/ocr_copyability/` (7 real pages across
   `text_image` and `raster_only` books with page JPEGs, stored references and S3/PDF
   manifest refs) and `benchmark_copyability.py`. It checks PDFium (Chrome) and optional

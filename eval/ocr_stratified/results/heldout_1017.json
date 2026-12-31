@@ -1,0 +1,757 @@
+{
+  "evaluated_at": "2026-12-31T02:43:51Z",
+  "manifest": "eval/ocr_stratified/manifest.json",
+  "student_model": "deepseek/deepseek-v4.1-flash-1017",
+  "teacher_model": "claude-opus-5-6",
+  "params": {
+    "temperature": 0,
+    "max_tokens": 16384,
+    "reasoning_effort": "none"
+  },
+  "tracked_spend_usd": 0.0486,
+  "spend_cap_usd": 2.5,
+  "paired_pages": 48,
+  "strips_wins_cer": 35,
+  "strips_losses_cer": 9,
+  "cer_relative_reduction_pct": 49.5,
+  "variants": {
+    "baseline": {
+      "pages": 48,
+      "mean_cer": 0.3095,
+      "mean_wer": 0.3724,
+      "failed_pages": 2,
+      "total_cost_usd": 0.0161,
+      "mean_cost_per_page_usd": 0.00033,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.1797,
+          "mean_wer": 0.2574,
+          "failed": 1
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.0149,
+          "mean_wer": 0.0425,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.7435,
+          "mean_wer": 0.7992,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.3,
+          "mean_wer": 0.3906,
+          "failed": 1
+        }
+      },
+      "by_work_era": {
+        "classical_h7_10": {
+          "pages": 10,
+          "mean_cer": 0.1552,
+          "mean_wer": 0.2022,
+          "failed": 0
+        },
+        "early_h1_6": {
+          "pages": 12,
+          "mean_cer": 0.2558,
+          "mean_wer": 0.31,
+          "failed": 0
+        },
+        "later_h11_15": {
+          "pages": 12,
+          "mean_cer": 0.4328,
+          "mean_wer": 0.5053,
+          "failed": 2
+        },
+        "unclassified": {
+          "pages": 14,
+          "mean_cer": 0.3602,
+          "mean_wer": 0.4336,
+          "failed": 0
+        }
+      },
+      "by_role": {
+        "end_apparatus": {
+          "pages": 16,
+          "mean_cer": 0.2331,
+          "mean_wer": 0.3065,
+          "failed": 0
+        },
+        "mid_body": {
+          "pages": 16,
+          "mean_cer": 0.325,
+          "mean_wer": 0.3574,
+          "failed": 2
+        },
+        "prose": {
+          "pages": 16,
+          "mean_cer": 0.3705,
+          "mean_wer": 0.4534,
+          "failed": 0
+        }
+      }
+    },
+    "strips4x2_psys": {
+      "pages": 48,
+      "mean_cer": 0.1564,
+      "mean_wer": 0.2294,
+      "failed_pages": 0,
+      "total_cost_usd": 0.0325,
+      "mean_cost_per_page_usd": 0.00068,
+      "by_lang": {
+        "ar": {
+          "pages": 12,
+          "mean_cer": 0.1428,
+          "mean_wer": 0.2613,
+          "failed": 0
+        },
+        "en": {
+          "pages": 12,
+          "mean_cer": 0.0079,
+          "mean_wer": 0.025,
+          "failed": 0
+        },
+        "hi": {
+          "pages": 12,
+          "mean_cer": 0.3714,
+          "mean_wer": 0.4506,
+          "failed": 0
+        },
+        "ur": {
+          "pages": 12,
+          "mean_cer": 0.1036,
+          "mean_wer": 0.1805,
+          "failed": 0
+        }
+      },
+      "by_work_era": {
+        "classical_h7_10": {
+          "pages": 10,
+          "mean_cer": 0.1017,
+          "mean_wer": 0.1605,
+          "failed": 0
+        },
+        "early_h1_6": {
+          "pages": 12,
+          "mean_cer": 0.149,
+          "mean_wer": 0.192,
+          "failed": 0
+        },
+        "later_h11_15": {
+          "pages": 12,
+          "mean_cer": 0.2131,
+          "mean_wer": 0.3168,
+          "failed": 0
+        },
+        "unclassified": {
+          "pages": 14,
+          "mean_cer": 0.1533,
+          "mean_wer": 0.2356,
+          "failed": 0
+        }
+      },
+      "by_role": {
+        "end_apparatus": {
+          "pages": 16,
+          "mean_cer": 0.1395,
+          "mean_wer": 0.2117,
+          "failed": 0
+        },
+        "mid_body": {
+          "pages": 16,
+          "mean_cer": 0.1494,
+          "mean_wer": 0.2131,
+          "failed": 0
+        },
+        "prose": {
+          "pages": 16,
+          "mean_cer": 0.1803,
+          "mean_wer": 0.2633,
+          "failed": 0
+        }
+      }
+    }
+  },
+  "per_page": {
+    "ur_early_h1_6_end_apparatus_6be708": {
+      "baseline": {
+        "cer": 0.137,
+        "wer": 0.2482,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0255,
+        "wer": 0.0683,
+        "failed": false
+      }
+    },
+    "ur_early_h1_6_prose_3ef8b0": {
+      "strips4x2_psys": {
+        "cer": 0.1129,
+        "wer": 0.2238,
+        "failed": false
+      },
+      "baseline": {
+        "cer": 0.3444,
+        "wer": 0.5164,
+        "failed": false
+      }
+    },
+    "ur_early_h1_6_mid_body_7e4623": {
+      "baseline": {
+        "cer": 0.0988,
+        "wer": 0.1722,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0332,
+        "wer": 0.1165,
+        "failed": false
+      }
+    },
+    "ur_classical_h7_10_prose_011646": {
+      "strips4x2_psys": {
+        "cer": 0.2151,
+        "wer": 0.4129,
+        "failed": false
+      },
+      "baseline": {
+        "cer": 0.4455,
+        "wer": 0.6564,
+        "failed": false
+      }
+    },
+    "ur_classical_h7_10_mid_body_38ea4c": {
+      "baseline": {
+        "cer": 0.0045,
+        "wer": 0.0192,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.003,
+        "wer": 0.0192,
+        "failed": false
+      }
+    },
+    "ur_later_h11_15_prose_8812af": {
+      "baseline": {
+        "cer": 0.8334,
+        "wer": 0.927,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.1672,
+        "wer": 0.3134,
+        "failed": false
+      }
+    },
+    "ur_later_h11_15_mid_body_2015d4": {
+      "baseline": {
+        "cer": 1.0,
+        "wer": 1.0,
+        "failed": true
+      },
+      "strips4x2_psys": {
+        "cer": 0.3925,
+        "wer": 0.4615,
+        "failed": false
+      }
+    },
+    "ur_later_h11_15_end_apparatus_e04888": {
+      "baseline": {
+        "cer": 0.0783,
+        "wer": 0.2078,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0284,
+        "wer": 0.1109,
+        "failed": false
+      }
+    },
+    "ur_unclassified_prose_b4e149": {
+      "baseline": {
+        "cer": 0.3155,
+        "wer": 0.4124,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.1581,
+        "wer": 0.1839,
+        "failed": false
+      }
+    },
+    "ur_unclassified_mid_body_bf8834": {
+      "baseline": {
+        "cer": 0.1974,
+        "wer": 0.2862,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0723,
+        "wer": 0.1532,
+        "failed": false
+      }
+    },
+    "ur_unclassified_end_apparatus_01af1a": {
+      "baseline": {
+        "cer": 0.1419,
+        "wer": 0.2256,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0331,
+        "wer": 0.089,
+        "failed": false
+      }
+    },
+    "ar_early_h1_6_prose_bc9d1a": {
+      "baseline": {
+        "cer": 0.0264,
+        "wer": 0.0213,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0019,
+        "wer": 0.0086,
+        "failed": false
+      }
+    },
+    "ar_early_h1_6_mid_body_0f1ab1": {
+      "baseline": {
+        "cer": 0.0214,
+        "wer": 0.043,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0105,
+        "wer": 0.0229,
+        "failed": false
+      }
+    },
+    "ar_early_h1_6_end_apparatus_69074a": {
+      "baseline": {
+        "cer": 0.0019,
+        "wer": 0.0081,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0057,
+        "wer": 0.0244,
+        "failed": false
+      }
+    },
+    "ar_classical_h7_10_prose_3e5404": {
+      "baseline": {
+        "cer": 0.0089,
+        "wer": 0.0453,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0089,
+        "wer": 0.0453,
+        "failed": false
+      }
+    },
+    "ar_classical_h7_10_mid_body_ba3513": {
+      "baseline": {
+        "cer": 0.0701,
+        "wer": 0.1323,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.059,
+        "wer": 0.2063,
+        "failed": false
+      }
+    },
+    "ar_classical_h7_10_end_apparatus_4d26e6": {
+      "baseline": {
+        "cer": 0.0591,
+        "wer": 0.1443,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.079,
+        "wer": 0.2308,
+        "failed": false
+      }
+    },
+    "ar_later_h11_15_prose_37ea7a": {
+      "baseline": {
+        "cer": 0.3784,
+        "wer": 0.5085,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.2144,
+        "wer": 0.3947,
+        "failed": false
+      }
+    },
+    "ar_later_h11_15_mid_body_7c4959": {
+      "baseline": {
+        "cer": 1.0,
+        "wer": 1.0,
+        "failed": true
+      },
+      "strips4x2_psys": {
+        "cer": 0.5897,
+        "wer": 0.7215,
+        "failed": false
+      }
+    },
+    "ar_later_h11_15_end_apparatus_d44bb1": {
+      "baseline": {
+        "cer": 0.2142,
+        "wer": 0.397,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.1347,
+        "wer": 0.3069,
+        "failed": false
+      }
+    },
+    "ar_unclassified_prose_cb64bd": {
+      "baseline": {
+        "cer": 0.0627,
+        "wer": 0.2828,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0595,
+        "wer": 0.2603,
+        "failed": false
+      }
+    },
+    "ur_classical_h7_10_end_apparatus_b051cd": {
+      "baseline": {
+        "cer": 0.0038,
+        "wer": 0.0153,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0019,
+        "wer": 0.0134,
+        "failed": false
+      }
+    },
+    "ar_unclassified_mid_body_94567c": {
+      "baseline": {
+        "cer": 0.0014,
+        "wer": 0.0057,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0556,
+        "wer": 0.2126,
+        "failed": false
+      }
+    },
+    "ar_unclassified_end_apparatus_149263": {
+      "strips4x2_psys": {
+        "cer": 0.4943,
+        "wer": 0.7011,
+        "failed": false
+      },
+      "baseline": {
+        "cer": 0.3121,
+        "wer": 0.5,
+        "failed": false
+      }
+    },
+    "hi_early_h1_6_mid_body_93a747": {
+      "strips4x2_psys": {
+        "cer": 0.7169,
+        "wer": 0.7545,
+        "failed": false
+      },
+      "baseline": {
+        "cer": 0.6995,
+        "wer": 0.7293,
+        "failed": false
+      }
+    },
+    "hi_early_h1_6_prose_b03294": {
+      "strips4x2_psys": {
+        "cer": 0.5577,
+        "wer": 0.653,
+        "failed": false
+      },
+      "baseline": {
+        "cer": 0.8584,
+        "wer": 0.9396,
+        "failed": false
+      }
+    },
+    "hi_early_h1_6_end_apparatus_8733f7": {
+      "strips4x2_psys": {
+        "cer": 0.3143,
+        "wer": 0.4031,
+        "failed": false
+      },
+      "baseline": {
+        "cer": 0.8325,
+        "wer": 0.9431,
+        "failed": false
+      }
+    },
+    "hi_classical_h7_10_prose_e0f810": {
+      "strips4x2_psys": {
+        "cer": 0.6449,
+        "wer": 0.6574,
+        "failed": false
+      },
+      "baseline": {
+        "cer": 0.9506,
+        "wer": 0.9687,
+        "failed": false
+      }
+    },
+    "hi_later_h11_15_prose_89e32b": {
+      "baseline": {
+        "cer": 0.7274,
+        "wer": 0.7722,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.2764,
+        "wer": 0.4027,
+        "failed": false
+      }
+    },
+    "hi_later_h11_15_mid_body_0c462d": {
+      "baseline": {
+        "cer": 0.04,
+        "wer": 0.1503,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.2111,
+        "wer": 0.3369,
+        "failed": false
+      }
+    },
+    "hi_later_h11_15_end_apparatus_bc59e5": {
+      "baseline": {
+        "cer": 0.8618,
+        "wer": 0.9269,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.4944,
+        "wer": 0.6493,
+        "failed": false
+      }
+    },
+    "hi_unclassified_prose_09e12a": {
+      "baseline": {
+        "cer": 0.9159,
+        "wer": 0.9458,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.4404,
+        "wer": 0.4844,
+        "failed": false
+      }
+    },
+    "hi_unclassified_mid_body_993bf8": {
+      "baseline": {
+        "cer": 0.9797,
+        "wer": 0.9801,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.17,
+        "wer": 0.2134,
+        "failed": false
+      }
+    },
+    "hi_unclassified_end_apparatus_b67e9f": {
+      "baseline": {
+        "cer": 0.1217,
+        "wer": 0.2817,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.1544,
+        "wer": 0.2496,
+        "failed": false
+      }
+    },
+    "hi_unclassified_mid_body_afbadc": {
+      "baseline": {
+        "cer": 0.9981,
+        "wer": 0.9969,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0122,
+        "wer": 0.0714,
+        "failed": false
+      }
+    },
+    "hi_unclassified_end_apparatus_75923f": {
+      "baseline": {
+        "cer": 0.9362,
+        "wer": 0.9564,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.4644,
+        "wer": 0.5318,
+        "failed": false
+      }
+    },
+    "en_early_h1_6_prose_0ba1f2": {
+      "baseline": {
+        "cer": 0.0041,
+        "wer": 0.0344,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0019,
+        "wer": 0.0158,
+        "failed": false
+      }
+    },
+    "en_early_h1_6_mid_body_7d1e90": {
+      "baseline": {
+        "cer": 0.0213,
+        "wer": 0.0337,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0065,
+        "wer": 0.0085,
+        "failed": false
+      }
+    },
+    "en_early_h1_6_end_apparatus_9a628a": {
+      "baseline": {
+        "cer": 0.0242,
+        "wer": 0.0302,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0005,
+        "wer": 0.0051,
+        "failed": false
+      }
+    },
+    "en_classical_h7_10_prose_30337b": {
+      "baseline": {
+        "cer": 0.0,
+        "wer": 0.0085,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0,
+        "wer": 0.0085,
+        "failed": false
+      }
+    },
+    "en_classical_h7_10_mid_body_c75474": {
+      "baseline": {
+        "cer": 0.0034,
+        "wer": 0.0132,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0044,
+        "wer": 0.0079,
+        "failed": false
+      }
+    },
+    "en_classical_h7_10_end_apparatus_dec4a9": {
+      "baseline": {
+        "cer": 0.0057,
+        "wer": 0.0187,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0012,
+        "wer": 0.0037,
+        "failed": false
+      }
+    },
+    "en_later_h11_15_prose_0c76f3": {
+      "baseline": {
+        "cer": 0.0203,
+        "wer": 0.0631,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.006,
+        "wer": 0.0326,
+        "failed": false
+      }
+    },
+    "en_later_h11_15_mid_body_fb2f39": {
+      "baseline": {
+        "cer": 0.0398,
+        "wer": 0.1111,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.042,
+        "wer": 0.0707,
+        "failed": false
+      }
+    },
+    "en_later_h11_15_end_apparatus_c2bf0d": {
+      "baseline": {
+        "cer": 0.0,
+        "wer": 0.0,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0,
+        "wer": 0.0,
+        "failed": false
+      }
+    },
+    "en_unclassified_prose_453385": {
+      "baseline": {
+        "cer": 0.0353,
+        "wer": 0.152,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0201,
+        "wer": 0.115,
+        "failed": false
+      }
+    },
+    "en_unclassified_mid_body_9107d7": {
+      "baseline": {
+        "cer": 0.0244,
+        "wer": 0.0448,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0123,
+        "wer": 0.0326,
+        "failed": false
+      }
+    },
+    "en_unclassified_end_apparatus_18eaab": {
+      "baseline": {
+        "cer": 0.0,
+        "wer": 0.0,
+        "failed": false
+      },
+      "strips4x2_psys": {
+        "cer": 0.0,
+        "wer": 0.0,
+        "failed": false
+      }
+    }
+  }
+}
