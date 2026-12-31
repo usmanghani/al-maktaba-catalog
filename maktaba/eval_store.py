@@ -221,7 +221,9 @@ class EvalStore:
     def _store_image(self, src: Optional[Path]) -> str:
         if not src or not Path(src).is_file():
             return ""
-        raw = Path(src).read_bytes()
+        return self._store_image_bytes(Path(src).read_bytes())
+
+    def _store_image_bytes(self, raw: bytes) -> str:
         if len(raw) < 64:
             return ""
         digest = hashlib.sha256(raw).hexdigest()
@@ -285,7 +287,16 @@ class EvalStore:
         include = bool(include)
 
         image_file = ""
-        if self.image_lookup:
+        if body.get("image_b64"):
+            try:
+                import base64
+                raw_b64 = str(body["image_b64"])
+                if raw_b64.startswith("data:") and "," in raw_b64:
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                image_file = self._store_image_bytes(base64.b64decode(raw_b64))
+            except Exception:
+                image_file = ""
+        elif not body.get("skip_image") and self.image_lookup:
             try:
                 img_path = self.image_lookup(lang, book_id, page_no, meta)
                 image_file = self._store_image(img_path)

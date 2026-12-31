@@ -45,31 +45,56 @@ def pending_by_book() -> dict[str, list[dict]]:
     return out
 
 
+REQUEUE_STATE = "/data/maktaba/.hadith_requeue_once.json"
+_TRANSIENT_MARKERS = ("timeout", "timed out", "database is locked", "http 429", "http 50", "http 502", "http 503", "http 504", "urlerror", "connection reset")
+
+
 def requeue_failed(requeued: set[int]) -> int:
-    """Requeue a failed hadith chunk once per watcher run (e.g. transient DB lock)."""
+    """Requeue transient failed hadith OCR tasks at most once across all watcher runs.
+
+    Previously this re-ran every 2 minutes and requeued permanent length-truncation
+    failures over and over, burning OpenRouter credits on the same pages.
+    """
+    import json
+    try:
+        with open(REQUEUE_STATE, encoding="utf-8") as fh:
+            seen = set(int(x) for x in json.load(fh))
+    except Exception:
+        seen = set()
     q = sqlite3.connect(QUEUE, timeout=30)
     q.row_factory = sqlite3.Row
     n = 0
     now = time.time()
     for bid in TARGET_IDS:
         for r in q.execute(
-                "SELECT id FROM tasks WHERE task_type='ocr' AND book_id LIKE ? "
-                "AND (status='failed' OR (status='skipped' AND result LIKE 'skip:ocr_no_text%'))",
+                "SELECT id, error FROM tasks WHERE task_type='ocr' AND book_id LIKE ? "
+                "AND status='failed'",
                 (f"%{bid}%",)).fetchall():
             tid = int(r["id"])
-            if tid in requeued:
+            if tid in requeued or tid in seen:
+                continue
+            err = str(r["error"] or "").lower()
+            if not any(marker in err for marker in _TRANSIENT_MARKERS):
                 continue
             q.execute(
                 "UPDATE tasks SET status='queued', attempts=0, worker_id=NULL, lease_until=NULL, "
                 "available_at=?, finished_at=NULL, error=NULL, result=NULL WHERE id=? "
-                "AND (status='failed' OR (status='skipped' AND result LIKE 'skip:ocr_no_text%'))",
-                (now, tid))
+                "AND status='failed'",
+                (now + 60, tid))
+            seen.add(tid)
             requeued.add(tid)
             n += 1
             print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                  f"requeued failed/skipped OCR task {tid} ({bid})", flush=True)
+                  f"requeued transient failed OCR task {tid} ({bid})", flush=True)
     q.commit()
     q.close()
+    try:
+        tmp = REQUEUE_STATE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(sorted(seen)[-50000:], fh)
+        os.replace(tmp, REQUEUE_STATE)
+    except OSError:
+        pass
     return n
 
 

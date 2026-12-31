@@ -47,9 +47,12 @@ def _run(cmd: list[str], timeout: int) -> tuple[int, str]:
 def trim_cache(directory: Path, max_mb: int) -> None:
     files = []
     for entry in os.scandir(directory):
-        if entry.is_file():
-            st = entry.stat()
-            files.append((st.st_mtime, st.st_size, entry.path))
+        try:
+            if entry.is_file():
+                st = entry.stat()
+                files.append((st.st_mtime, st.st_size, entry.path))
+        except OSError:
+            continue
     total = sum(size for _, size, _ in files)
     for _, size, path in sorted(files):
         if total <= max_mb * 1024 * 1024:

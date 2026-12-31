@@ -118,6 +118,7 @@ def parse_image(
     timeout: float = 120.0,
     max_attempts: int = 3,
     reasoning_effort: Optional[str] = None,
+    system_prompt: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Send one page image to the configured VLM and return the transcription."""
     image_path = Path(image_path)
@@ -132,7 +133,7 @@ def parse_image(
     body = {
         "model": cfg["model"],
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt or SYSTEM_PROMPT},
             {
                 "role": "user",
                 "content": [
@@ -204,7 +205,7 @@ def parse_image(
             last_error = f"{type(exc).__name__}: {exc}"
         if attempt < max_attempts:
             time.sleep(min(30.0, 2.0 ** attempt + 0.25 * attempt))
-    raise OcrRequestError(f"OCR failed after {max_attempts} attempts: {last_error}")
+    raise OcrRequestError(f"OCR failed after {attempt} attempts: {last_error}")
 
 
 def check_ocr_config() -> Dict[str, Any]:
@@ -274,6 +275,139 @@ def rasterize_pdf(
     return pages
 
 
+STRIP_OCR_SYSTEM_PROMPT = """You are a meticulous OCR engine for scanned book pages in Arabic, Urdu, Persian, Hindi and English. Produce a verbatim, character-for-character transcription of the text printed on the page.
+
+Rules:
+1. Keep the original language and script. Never translate, transliterate, summarize, modernize, complete, or comment.
+2. Copy what is printed, not what you expect. Do not correct spelling, grammar, spacing or punctuation, and do not replace a printed quotation or hadith with its well-known wording.
+3. Keep every line break as printed. Include headings, page numbers, verse markers, footnote markers, footnotes and running headers/footers, each where it appears on the page.
+4. Keep all diacritics (harakat, shadda, tanwin, nukta, matras, chandrabindu) and the digits in the form printed (Arabic-Indic, Extended Arabic-Indic, Devanagari or Latin).
+5. Reading order: top to bottom. Where a passage is set in parallel columns, transcribe one whole column before starting the next; never interleave lines from different columns. For Arabic, Urdu and Persian pages take the right column first, then the left. After a multi-column passage, continue with the full-width text below it.
+6. Tables and tables of contents: one printed row per line, cells separated by a tab, in reading order. If a table is set in two side-by-side halves, finish the right half before the left half.
+7. Omit overlaid website watermarks and website URL lines that were stamped on the scan and are not part of the book. Omit background watermarks, logos and ornaments.
+8. Each piece of text appears exactly once. Do not repeat lines.
+
+Output only the transcription as plain text, without Markdown or code fences. If the page is blank return [BLANK]; if it is unreadable return [UNREADABLE]."""
+
+
+def make_strips(
+    image_path: str | Path,
+    out_dir: str | Path,
+    strips: int = 4,
+    scale: float = 2.0,
+    quality: int = 92,
+) -> List[Path]:
+    """Cut a page image into ``strips`` horizontal strips at low-detail rows and upscale."""
+    from PIL import Image, ImageFilter
+
+    image_path = Path(image_path)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    im = Image.open(image_path).convert("RGB")
+    h = im.height
+    n = max(1, int(strips))
+    if n == 1:
+        t = im.resize((round(im.width * scale), round(h * scale)), Image.LANCZOS) if scale != 1.0 else im
+        out = out_dir / f"{image_path.stem}_s0.jpg"
+        t.save(out, "JPEG", quality=quality)
+        return [out]
+    edges = im.convert("L").filter(ImageFilter.FIND_EDGES).crop((5, 0, im.width - 5, h)).resize((1, h), Image.BOX)
+    row = list(edges.getdata())
+    sm = [sum(row[max(0, y - 3):y + 4]) / len(row[max(0, y - 3):y + 4]) for y in range(h)]
+    cuts = [0]
+    for i in range(1, n):
+        c = h * i // n
+        w = max(1, int(h * 0.25 / n))
+        lo, hi = max(1, c - w), min(h - 1, c + w)
+        cuts.append(min(range(lo, hi + 1), key=lambda y: (sm[y], abs(y - c))))
+    cuts.append(h)
+    out_paths: List[Path] = []
+    for i in range(n):
+        piece = im.crop((0, cuts[i], im.width, cuts[i + 1]))
+        piece = piece.resize((max(1, round(piece.width * scale)), max(1, round(piece.height * scale))), Image.LANCZOS)
+        dest = out_dir / f"{image_path.stem}_strip{i + 1}.jpg"
+        piece.save(dest, "JPEG", quality=quality)
+        out_paths.append(dest)
+    return out_paths
+
+
+def _clean_strip_text(text: str) -> str:
+    import unicodedata
+    url_line = re.compile(r"^[\W_]*(?:https?://\S+|www\.\S+|(?:[a-z0-9-]+\.)+(?:org|com|net|info|pk)(?:/\S*)?)[\W_]*$", re.I)
+    out = []
+    for line in unicodedata.normalize("NFC", text or "").split("\n"):
+        line = re.sub(r"[ \u00a0]+", " ", re.sub(r" *\t *", "\t", line)).strip(" ")
+        if line and url_line.match(line):
+            continue
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def parse_page_strips(
+    image_path: str | Path,
+    strips: int = 4,
+    scale: float = 2.0,
+    *,
+    model: Optional[str] = None,
+    backend: Optional[str] = None,
+    base_url: Optional[str] = None,
+    max_tokens: int = 16384,
+    timeout: float = 120.0,
+    max_attempts: int = 2,
+    reasoning_effort: Optional[str] = "none",
+    system_prompt: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Transcribe a page via horizontal strips.
+
+    Blank strips are omitted. Unreadable strips fail the page loudly rather than
+    silently dropping content.
+    """
+    import tempfile
+
+    t0 = time.time()
+    image_path = Path(image_path)
+    with tempfile.TemporaryDirectory(prefix="ocr-strips-") as td:
+        paths = make_strips(image_path, td, strips=strips, scale=scale)
+
+        def run_one(p: Path):
+            return parse_image(
+                p, model=model, backend=backend, base_url=base_url, max_tokens=max_tokens,
+                timeout=timeout, max_attempts=max_attempts, reasoning_effort=reasoning_effort,
+                system_prompt=system_prompt or STRIP_OCR_SYSTEM_PROMPT,
+            )
+
+        with ThreadPoolExecutor(max_workers=min(4, max(1, strips))) as pool:
+            results = list(pool.map(run_one, paths))
+
+    texts: List[str] = []
+    tot_prompt = 0
+    tot_completion = 0
+    tot_cost = 0.0
+    model_id = model or ""
+    for r in results:
+        model_id = r.get("model") or model_id
+        u = r.get("usage") or {}
+        tot_prompt += int(u.get("prompt_tokens") or 0)
+        tot_completion += int(u.get("completion_tokens") or 0)
+        tot_cost += float(u.get("cost") or 0.0)
+        t = (r.get("text") or "").strip()
+        if t.upper() == "[UNREADABLE]":
+            raise OcrRequestError(f"OCR strip returned UNREADABLE for {image_path.name}")
+        if t and t.upper() != "[BLANK]":
+            texts.append(_clean_strip_text(t))
+    return {
+        "text": "\n".join(x for x in texts if x).strip(),
+        "model": model_id,
+        "backend": backend or "openrouter",
+        "usage": {"prompt_tokens": tot_prompt, "completion_tokens": tot_completion, "cost": tot_cost} if results else {},
+        "finish_reason": "stop",
+        "latency_s": round(time.time() - t0, 3),
+        "attempts": 1,
+        "strips": strips,
+        "image": str(image_path),
+    }
+
+
 def parse_pdf(
     pdf_path: str | Path,
     pages_dir: str | Path,
@@ -288,6 +422,8 @@ def parse_pdf(
     first_page: Optional[int] = None,
     last_page: Optional[int] = None,
     reasoning_effort: Optional[str] = None,
+    strips: int = 1,
+    strip_scale: float = 2.0,
 ) -> List[Dict[str, Any]]:
     pages = rasterize_pdf(
         pdf_path, pages_dir, dpi=dpi, max_dim=max_dim, max_pages=max_pages,
@@ -297,10 +433,17 @@ def parse_pdf(
     results: List[Dict[str, Any]] = [{} for _ in pages]
 
     def work(idx: int, page_path: Path) -> None:
-        res = parse_image(
-            page_path, model=model, backend=backend, base_url=base_url, max_tokens=max_tokens,
-            reasoning_effort=reasoning_effort,
-        )
+        if int(strips or 1) > 1:
+            res = parse_page_strips(
+                page_path, strips=int(strips), scale=float(strip_scale), model=model, backend=backend,
+                base_url=base_url, max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort if reasoning_effort is not None else "none",
+            )
+        else:
+            res = parse_image(
+                page_path, model=model, backend=backend, base_url=base_url, max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
+            )
         res["page"] = idx
         res["image"] = str(page_path)
         results[idx - 1] = res
