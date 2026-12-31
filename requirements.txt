@@ -7,4 +7,6 @@ cryptography==51.0.1
 reportlab==5.2.0
 imageio-ffmpeg==0.8.2
 pillow==13.0.0
+python-bidi
+pypdfium2
 edge-tts==7.4.2

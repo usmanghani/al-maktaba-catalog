@@ -72,16 +72,8 @@ def main() -> int:
     index_db = os.environ.get("MAKTABA_SEARCH_INDEX", "/home/wp_n7efp3/alahazrat-chat-data/search.sqlite")
     lib = MySQLLibrary(settings)
     print("search rebuild:", build_from_library(lib, index_db, progress=False, rebuild=True), flush=True)
-    pdf_gen = Path(__file__).with_name("build_searchable_pdf.py")
-    if pdf_gen.is_file() and applied_books:
-        import subprocess
-        for bid in applied_books:
-            try:
-                r = subprocess.run([sys.executable, str(pdf_gen), "--book-id", bid],
-                                   capture_output=True, text=True, timeout=1800)
-                print("searchable pdf:", (r.stdout or r.stderr).strip()[-500:], flush=True)
-            except Exception as exc:
-                print("searchable pdf failed:", bid, type(exc).__name__, exc, flush=True)
+    if applied_books:
+        print(f"searchable PDFs deferred to background worker for {len(applied_books)} books", flush=True)
     try:
         import subprocess
         gen = Path(__file__).with_name("build_ocr_viewer.py")

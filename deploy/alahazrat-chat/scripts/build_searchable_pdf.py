@@ -23,6 +23,7 @@ PUBLIC_ROOT = Path(os.environ.get("MAKTABA_BOOKS_ROOT", "/home/wp_n7efp3/alahazr
 SEARCHABLE_ROOT = Path(os.environ.get("MAKTABA_SEARCHABLE_PDF_ROOT", "/home/wp_n7efp3/alahazratnetwork.org/searchable-pdfs"))
 FONT_ROOT = Path("/home/wp_n7efp3/alahazrat-chat/app/static/fonts")
 FONT_PATH = FONT_ROOT / "Amiri-Regular.ttf"
+FONT_DEVANAGARI_PATH = FONT_ROOT / "NotoSansDevanagari.ttf"
 DPI = 150
 
 _here = Path(__file__).resolve()
@@ -134,8 +135,11 @@ def build(book_id: str, force: bool = False) -> int:
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas
+    from bidi.algorithm import get_display
 
     pdfmetrics.registerFont(TTFont("Amiri", str(FONT_PATH)))
+    if FONT_DEVANAGARI_PATH.is_file():
+        pdfmetrics.registerFont(TTFont("Devanagari", str(FONT_DEVANAGARI_PATH)))
     font_name = "Amiri"
     out_dir = SEARCHABLE_ROOT / str(info.get("lang") or "und")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -170,23 +174,27 @@ def build(book_id: str, force: bool = False) -> int:
             c.drawImage(str(img_path), 0, 0, width=pw, height=ph, preserveAspectRatio=False, mask=None)
             text = (pages.get(idx) or "").strip()
             if text:
+                page_font = "Devanagari" if any(0x0900 <= ord(ch) <= 0x097F for ch in text) else font_name
                 margin = max(12.0, min(pw, ph) * 0.04)
                 max_width = max(40.0, pw - 2 * margin)
                 fs = 7.0
                 while fs >= 1.0:
-                    lines = wrap_text(text, font_name, fs, max_width)
+                    lines = wrap_text(text, page_font, fs, max_width)
                     leading = fs * 1.18
                     if len(lines) * leading <= (ph - 2 * margin):
                         break
                     fs *= 0.85
-                lines = wrap_text(text, font_name, fs, max_width)
+                lines = wrap_text(text, page_font, fs, max_width)
                 leading = fs * 1.18
                 to = c.beginText(margin, ph - margin - fs)
-                to.setFont(font_name, fs)
+                to.setFont(page_font, fs)
                 to.setLeading(leading)
                 to.setTextRenderMode(3)  # invisible text, selectable/searchable
+                # PDF viewers bidi-reorder RTL text on extraction; store visual order
+                # so copied text comes back in logical order in PDFium/Chrome.
+                base_dir = "R" if str(info.get("lang") or "").lower() in ("ar", "ur", "fa", "ps", "sd", "ug") else "L"
                 for line in lines:
-                    to.textLine(line)
+                    to.textLine(get_display(line, base_dir=base_dir))
                 c.drawText(to)
             c.showPage()
         c.save()

@@ -27,6 +27,7 @@ from maktaba.library import Library  # noqa: E402
 
 LIBRARY_DB = os.environ.get("MAKTABA_LIBRARY_DB", "/data/maktaba/library.sqlite")
 FONT_PATH = Path(__file__).resolve().parents[1] / "app" / "static" / "fonts" / "Amiri-Regular.ttf"
+FONT_DEVANAGARI_PATH = Path(__file__).resolve().parents[1] / "app" / "static" / "fonts" / "NotoSansDevanagari.ttf"
 LOCAL_OUT = Path(os.environ.get("MAKTABA_SEARCHABLE_LOCAL_OUT", "/data/maktaba/searchable-pdfs"))
 DISK_BUDGET_MB = int(os.environ.get("MAKTABA_SEARCHABLE_DISK_BUDGET_MB", "4096"))
 KEEP_LOCAL = (os.environ.get("MAKTABA_SEARCHABLE_KEEP_LOCAL", "0").strip().lower() in ("1", "true", "yes"))
@@ -153,9 +154,12 @@ def build_book(lib: Library, lang: str, book_id: str, force: bool = False) -> in
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas
+    from bidi.algorithm import get_display
 
     try:
         pdfmetrics.registerFont(TTFont("Amiri", str(FONT_PATH)))
+        if FONT_DEVANAGARI_PATH.is_file():
+            pdfmetrics.registerFont(TTFont("Devanagari", str(FONT_DEVANAGARI_PATH)))
     except Exception:
         pass
     font_name = "Amiri"
@@ -194,23 +198,27 @@ def build_book(lib: Library, lang: str, book_id: str, force: bool = False) -> in
             c.drawImage(str(img_path), 0, 0, width=pw, height=ph, preserveAspectRatio=False, mask=None)
             text = (pages.get(idx) or "").strip()
             if text:
+                page_font = "Devanagari" if any(0x0900 <= ord(ch) <= 0x097F for ch in text) else font_name
                 margin = max(12.0, min(pw, ph) * 0.04)
                 max_width = max(40.0, pw - 2 * margin)
                 fs = 7.0
                 while fs >= 1.0:
-                    lines = wrap_text(text, font_name, fs, max_width)
+                    lines = wrap_text(text, page_font, fs, max_width)
                     leading = fs * 1.18
                     if len(lines) * leading <= (ph - 2 * margin):
                         break
                     fs *= 0.85
-                lines = wrap_text(text, font_name, fs, max_width)
+                lines = wrap_text(text, page_font, fs, max_width)
                 leading = fs * 1.18
                 to = c.beginText(margin, ph - margin - fs)
-                to.setFont(font_name, fs)
+                to.setFont(page_font, fs)
                 to.setLeading(leading)
                 to.setTextRenderMode(3)
+                # Store visual-order text so PDF viewers bidi-reorder it back to
+                # logical order when a user copies or extracts it.
+                base_dir = "R" if str(book.get("lang") or lang or "").lower() in ("ar", "ur", "fa", "ps", "sd", "ug") else "L"
                 for line in lines:
-                    to.textLine(line)
+                    to.textLine(get_display(line, base_dir=base_dir))
                 c.drawText(to)
             c.showPage()
         c.save()

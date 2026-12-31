@@ -195,6 +195,16 @@ components run as enabled systemd services (`deploy/`):
   Results committed in `eval/ocr_benchmark/results/latest.{json,md}`:
   quality leader **`deepseek/deepseek-v4.1-flash-1017`** (CER 0.1342, $0.0007/page) and runner-up
   **`deepseek/deepseek-v4.1-flash-1214`** (CER 0.2205); OCR workers now use the winning model.
+- Copyability eval set + benchmark: `eval/ocr_copyability/` (7 real pages across
+  `text_image` and `raster_only` books with page JPEGs, stored references and S3/PDF
+  manifest refs) and `benchmark_copyability.py`. It checks PDFium (Chrome) and optional
+  MuPDF extraction of generated searchable PDFs against stored text. Root fix: searchable
+  PDFs must write bidi visual-order text (`python-bidi`) with per-script fonts; original
+  PDFs had 0/7 good text layers (mean CER 0.64) and the old generated PDFs copied reversed.
+  After the fix: 7/7 copyable (PDFium mean CER 0.0018, MuPDF 0.0121). Run
+  `python3 benchmark_copyability.py`; results in `eval/ocr_copyability/results/latest.{json,md}`.
+  Note: recognition accuracy and copyability are separate; the earlier OCR benchmark shows
+  Arabic/Urdu CER ~24–26% vs English/Hindi ~0.6–3.8%.
 - Daily index maintenance: vendored upstream harvester in `harvest/` + `data/`, `refresh_index.py`
   (validate, shrink guard, atomic catalog rebuild, S3 snapshot), GitHub workflow
   `.github/workflows/daily-harvest.yml`, and local `maktaba-index-refresh.timer` (02:17 UTC).
