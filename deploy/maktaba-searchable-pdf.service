@@ -10,6 +10,7 @@ Group=ec2-user
 WorkingDirectory=/data/work/al-maktaba-catalog
 Environment=PYTHONUNBUFFERED=1
 Environment=HOME=/home/ec2-user
+Environment=TMPDIR=/data/tmp
 EnvironmentFile=-/data/maktaba/secrets/ocr.env
 ExecStart=/usr/bin/python3.12 /data/work/al-maktaba-catalog/scripts/build_searchable_pdf.py --all-vlm-complete --limit 50
 TimeoutStartSec=1800
