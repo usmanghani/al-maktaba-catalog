@@ -170,9 +170,17 @@ class Realigner:
                         (book["lang"], book["book_id"], detail, time.time()))
             con.commit()
         except (OSError, ValueError, SyntaxError, sqlite3.OperationalError, subprocess.TimeoutExpired) as exc:
-            outcome, detail = "retry", f"{type(exc).__name__}: {str(exc)[:160]}"
-            if isinstance(exc, urllib.error.HTTPError) and exc.code in (429, 503):
-                self.stop.wait(60)
+            if isinstance(exc, ValueError) and "archive XML too large" in str(exc):
+                # Deterministic size limit: record once in realign_failures (excluded from
+                # future candidates) instead of retrying across 30-minute passes.
+                outcome, detail = "failed", f"{type(exc).__name__}: {str(exc)[:160]}"
+                con.execute("INSERT OR REPLACE INTO realign_failures VALUES (?,?,?,?)",
+                            (book["lang"], book["book_id"], detail, time.time()))
+                con.commit()
+            else:
+                outcome, detail = "retry", f"{type(exc).__name__}: {str(exc)[:160]}"
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (429, 503):
+                    self.stop.wait(60)
         finally:
             con.close()
         with self._guard:

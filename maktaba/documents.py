@@ -78,7 +78,7 @@ _SPACING = _Spacing()
 _MIRROR = str.maketrans("()[]{}«»", ")(][}{»«")
 BOOK_FIELDS = ("lang", "book_id", "title", "author", "fann", "maslak", "century", "source", "source_page", "content_source")
 ARCHIVE_PDF = re.compile(r"^https?://(?:www\.)?archive\.org/download/([^/?#]+)/([^?#]+)\.pdf$", re.I)
-MAX_XML_BYTES = 80 * 1024 * 1024
+MAX_XML_BYTES = 1024 * 1024 * 1024  # 1 GiB: streamed to disk and parsed incrementally via iterparse
 XML_RETRY_SECONDS = 7 * 86400
 _SOURCE_LABELS = {"pdf": "PDF text layer", "archive": "archive.org OCR", "ocr": "Page OCR", "stored": "Extracted text"}
 
